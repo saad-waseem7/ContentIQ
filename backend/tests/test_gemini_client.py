@@ -75,3 +75,9 @@ def test_stalled_provider_ends_in_idea_generation_error_after_bounded_attempts(m
     # coach.MAX_ATTEMPTS bounds the total number of provider calls per candidate.
     assert len(model.calls) == 2
     assert all(kw["request_options"]["timeout"] == settings.gemini_timeout_sec for _, kw in model.calls)
+
+
+@pytest.mark.parametrize("timeout", [0, -1, float("inf"), float("nan")])
+def test_invalid_provider_timeout_is_rejected(timeout):
+    with pytest.raises(ValueError):
+        type(settings).model_validate({**settings.model_dump(), "gemini_timeout_sec": timeout})

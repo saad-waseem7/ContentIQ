@@ -29,7 +29,7 @@ All four published service ports bind to IPv4 loopback. The database receives on
 | `LLM_PROVIDER` | No | `mock` | `mock` or `gemini`, case-insensitive. Any other value stops the API at startup with `LLM_PROVIDER must be one of ...`. |
 | `GEMINI_API_KEY` | When `LLM_PROVIDER=gemini` | empty | Gemini client |
 | `GEMINI_MODEL` | No | `gemini-3.6-flash` | Gemini client. Set it to a model your key can call. |
-| `GEMINI_TIMEOUT_SEC` | No | `30` | Per-call deadline in seconds for each Gemini request |
+| `GEMINI_TIMEOUT_SEC` | No | `30` | Positive, finite per-call deadline in seconds for each Gemini request |
 | `NEXT_PUBLIC_API_BASE_URL` | No | `http://localhost:8000` | Frontend. Must be reachable from the browser. |
 | `NEXT_PUBLIC_DEFAULT_USER_ID` | No | empty | Frontend. Prefills the "Viewing user" box. |
 
@@ -111,7 +111,7 @@ Docker is the supported route. The following works if you need a native setup. I
 | `404 No content found for user_id ...` | The ID is mistyped, is not a UUID, or is not in the feature table (creator ingested after the last `build_features.py`, or no posts with usable metrics) | Check the ID, then rebuild features. |
 | `404 User ... has no top-performing content yet ...` | The creator has no post labeled as an over-performer | Pick a creator with more history. |
 | `404 No user found with id ...` on `/recommend` or `/recommendations` | The creator is in `features.parquet` but not in PostgreSQL, usually after `down -v` | Rerun the pipeline. |
-| `502 Failed to generate any valid candidates ...` | All three candidates failed. The inner messages name the cause, for example `Gemini API call failed or was blocked: ...` (bad key or model, quota, network, timeout) or schema validation errors. | Fix the Gemini settings or switch to the mock. Nothing is saved on failure. |
+| `502 Failed to generate any valid candidates ...` | All three candidates failed. Provider exceptions and raw replies are excluded from the HTTP error. | Fix the Gemini settings or switch to the mock. Nothing is saved on failure. |
 | Frontend says "Backend data isn't built yet" | The API returned 503 | Run the pipeline. |
 | Frontend says "Couldn't reach the server." | API down, wrong `NEXT_PUBLIC_API_BASE_URL`, or a CORS block | Check `http://localhost:8000/health`. The API allows only the origin `http://localhost:3000`. Opening the app at `http://127.0.0.1:3000` or another port is blocked by CORS. |
 | Compose cannot bind the database port | Something else uses the port | Change `POSTGRES_PORT`. For ports 3000, 8000 or 5001, edit the mappings in `docker-compose.yml`. |

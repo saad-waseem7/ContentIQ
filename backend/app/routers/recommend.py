@@ -37,8 +37,8 @@ def create_recommendation(user_id: Annotated[str, Query(max_length=64)], db: Ses
         recommendation_service.UserNotFoundError,
     ) as e:
         raise HTTPException(status_code=404, detail=str(e))
-    except IdeaGenerationError as e:
-        raise HTTPException(status_code=502, detail=str(e))
+    except IdeaGenerationError:
+        raise HTTPException(status_code=502, detail="Failed to generate any valid candidates.") from None
     return _to_response(rec)
 
 

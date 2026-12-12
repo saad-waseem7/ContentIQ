@@ -205,7 +205,7 @@ def test_502_when_llm_provider_fails_or_times_out(tmp_path, monkeypatch):
     resp = TestClient(app).post(f"/recommend?user_id={user_id}")
 
     assert resp.status_code == 502
-    assert "Deadline Exceeded" in resp.json()["detail"]
+    assert resp.json()["detail"] == "Failed to generate any valid candidates."
     assert client_stub.calls == 6  # 3 candidates x MAX_ATTEMPTS, then a clean failure
 
 
