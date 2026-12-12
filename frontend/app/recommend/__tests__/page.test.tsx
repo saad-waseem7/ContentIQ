@@ -78,6 +78,19 @@ it("shows an error message when generation fails", async () => {
   expect(screen.getByText(/Couldn't generate a recommendation/i)).toBeInTheDocument();
 });
 
+it("shows the 60-second wait instead of raw error details when generation is rate limited", async () => {
+  vi.mocked(fetch).mockResolvedValueOnce(new Response(JSON.stringify({ detail: "raw provider error" }), {
+    status: 429,
+    headers: { "Retry-After": "60", "Content-Type": "application/json" },
+  }));
+
+  renderPage();
+  fireEvent.click(screen.getByRole("button", { name: /generate recommendation/i }));
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent("Recommendation limit reached. Wait 60 seconds before trying again.");
+  expect(alert).not.toHaveTextContent(/raw provider error|request failed|429/i);
+});
+
 it("Clear removes the recommendation from the page without any additional API call", async () => {
   (global.fetch as any).mockResolvedValueOnce(mockRecommendationResponse("proposed"));
   renderPage();

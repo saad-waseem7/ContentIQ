@@ -78,7 +78,7 @@ There is no repository-wide lint or format check and no Python type checker. The
 | Suite | Command (host) | Count | Where |
 | --- | --- | --- | --- |
 | Backend, pytest | `docker compose exec api pytest -q` | 193 tests | `backend/tests/` |
-| Frontend, Vitest and React Testing Library | `docker compose exec frontend npm test` | 66 tests in 12 files | `__tests__/` folders under `frontend/` |
+| Frontend, Vitest and React Testing Library | `docker compose exec frontend npm test` | 67 tests in 12 files | `__tests__/` folders under `frontend/` |
 
 See the [review report](review-report.md) for the current runs. The original handover recorded the following results.
 

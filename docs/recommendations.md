@@ -99,7 +99,7 @@ Because the topic only has an effect when it matches something the model saw in 
 
 ## Operational notes
 
-- **Cost.** One request makes between 3 and 6 provider calls. Gemini mode permits three requests per rolling minute per process across all creators, including failed requests. Beyond that the API returns 429. The mock is unlimited.
+- **Cost.** One request makes between 3 and 6 provider calls. Gemini mode permits three requests per rolling minute per process across all creators, including failed requests. Beyond that the API returns 429 with `Retry-After: 60`. The frontend asks the creator to wait 60 seconds before trying again. The mock is unlimited.
 - **Latency.** Candidates run in parallel, so latency is roughly one call, up to about two timeouts if the provider stalls (`GEMINI_TIMEOUT_SEC`, default 30). The first request after a restart also loads the embedding model.
 - **Missing model file.** The classifier and category levels are loaded before any LLM call, so a missing model returns 503 without spending provider calls.
 - **Provider selection happens at import.** `get_llm_client()` runs once when the router module is imported. Change `LLM_PROVIDER` and recreate the API container.
