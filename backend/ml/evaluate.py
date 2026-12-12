@@ -9,6 +9,8 @@ from ml import config as cfg
 
 
 def classification_metrics(y_true: pd.Series, y_pred_proba: np.ndarray) -> dict:
+    if y_true.nunique() != 2:
+        raise ValueError("ROC-AUC requires both classes in the test split.")
     return {
         "roc_auc": float(roc_auc_score(y_true, y_pred_proba)),
         "pr_auc": float(average_precision_score(y_true, y_pred_proba)),

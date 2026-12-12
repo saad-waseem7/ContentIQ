@@ -7,6 +7,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 import pandas as pd
+import pytest
 
 from ml import config as cfg
 from ml.data_prep import prepare_model_matrix, temporal_train_test_split
@@ -79,3 +80,38 @@ def test_temporal_split_excludes_pending_labels_and_test_only_categories():
     assert train_x.niche.cat.categories.tolist() == ["fitness"]
     assert pd.isna(test_x.loc[4, "niche"])
     assert train_x.duration_sec.dtype.kind == "f"
+
+
+@pytest.mark.parametrize("positive_rows, message", [
+    ([8], "Training requires both"),
+    ([1], "ROC-AUC requires both"),
+    ([1, 8], "tracking unavailable"),
+])
+def test_failed_training_preserves_served_model(tmp_path, monkeypatch, positive_rows, message):
+    from scripts import train_model
+
+    rows = [_make_row("creator", i, content_id=str(i), label_overperformer=i in positive_rows)
+            for i in range(10)]
+    source = tmp_path / "features.parquet"
+    pd.DataFrame(rows).to_parquet(source)
+    model = tmp_path / "classifier.txt"
+    model.write_bytes(b"previous")
+    monkeypatch.setattr(train_model, "FEATURES_PATH", source)
+    monkeypatch.setattr(train_model, "MODEL_ARTIFACT_PATH", model)
+
+    def unavailable(name):
+        raise RuntimeError("tracking unavailable")
+
+    monkeypatch.setattr(train_model.mlflow, "set_tracking_uri", lambda uri: None)
+    monkeypatch.setattr(train_model.mlflow, "set_experiment", unavailable)
+    with pytest.raises((ValueError, RuntimeError), match=message):
+        train_model.main()
+    assert model.read_bytes() == b"previous"
+
+
+def test_baseline_uses_global_rate_for_unseen_format():
+    from ml.data_prep import content_type_average_baseline
+
+    train = pd.DataFrame({"content_type": ["text", "image"], "label": [True, False]})
+    test = pd.DataFrame({"content_type": ["text", "video"]})
+    assert content_type_average_baseline(train, test, "label").tolist() == [1.0, 0.5]

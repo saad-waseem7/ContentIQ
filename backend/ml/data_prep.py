@@ -58,5 +58,4 @@ def split_model_matrices(train_df: pd.DataFrame, test_df: pd.DataFrame):
 def content_type_average_baseline(train_df: pd.DataFrame, test_df: pd.DataFrame, target_col: str) -> pd.Series:
     ct_means = train_df.groupby("content_type")[target_col].mean()
     global_mean = train_df[target_col].mean()
-    result = test_df["content_type"].map(ct_means).fillna(global_mean)
-    return result.astype(float)
+    return test_df["content_type"].map(ct_means).astype(float).fillna(global_mean)
