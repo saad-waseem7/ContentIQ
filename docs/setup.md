@@ -117,6 +117,5 @@ Docker is the supported route. The following works if you need a native setup. I
 | Compose cannot bind the database port | Something else uses the port | Change `POSTGRES_PORT`. For ports 3000, 8000 or 5001, edit the mappings in `docker-compose.yml`. |
 | `alembic` errors after `down -v` | Fresh database with no schema | Run `alembic upgrade head`. |
 | `vitest: not found` when running `npm test` on the host | `node_modules` not installed on the host | `cd frontend && npm ci`, or run the tests in the container. |
-| `npm run build` fails fetching fonts | `next/font/google` downloads Inter at build time | Build with internet access. |
 | The first `/recommend` or `/predict` after a restart is slow | The embedding model is loaded on first use | Expected. Later calls reuse it. |
 | Backend tests wrote to your database | The suite uses the database in `DATABASE_URL`. It drops its private schema on exit. Killing the process can leave the schema behind. | See [development.md](development.md#testing). |

@@ -138,7 +138,7 @@ cd frontend && npm test
 `.github/workflows/ci.yaml` runs on pushes and pull requests to `main`, in two independent jobs.
 
 - **test (backend):** Python 3.11, a `pgvector/pgvector:pg16` service with throwaway credentials, installs both requirements files, enables the extension, runs `alembic upgrade head` and then `pytest -v` from `backend/`. The job sets a dummy `MLFLOW_TRACKING_URI` and no LLM variables, so the mock client is used. This runs against a fresh database each time, so the test-data accumulation described above does not occur in CI.
-- **frontend:** Node 20, `npm ci`, `npm test`, `npm run build`. The build downloads the Inter font from Google Fonts, so it needs internet.
+- **frontend:** Node 22, `npm ci`, `npm test`, `npm run build`. Inter is installed with npm.
 
 CI does not run linters, security scans, the batch scripts or Docker builds. Whether the workflow currently passes on GitHub was not checked.
 

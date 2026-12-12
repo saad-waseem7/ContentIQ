@@ -22,7 +22,7 @@ This repository is a complete working prototype: a synthetic data generator, a F
 | Database | PostgreSQL 16 with the pgvector extension |
 | ML | LightGBM, scikit-learn, SHAP, sentence-transformers (`all-MiniLM-L6-v2`), VADER, MLflow |
 | LLM | Gemini through `google-generativeai`, or a built-in mock client |
-| Frontend | Next.js 14 (App Router), React 18, TypeScript, Tailwind CSS, Recharts |
+| Frontend | Next.js 15 (App Router), React 18, TypeScript, Tailwind CSS, Recharts |
 | Tests and CI | pytest, Vitest with React Testing Library, GitHub Actions |
 | Runtime | Docker Compose (database, API, MLflow, frontend) |
 
@@ -45,8 +45,8 @@ The API serves reads from precomputed files in `backend/data/`, not from live qu
 
 - Docker with Compose v2 (`docker compose`).
 - Python 3.10 or newer on the host, only to run the data generator (it needs `requests` and `numpy`).
-- Node.js 20 or newer on the host, only if you run frontend tooling outside Docker.
-- Internet access while building. The API image installs PyTorch (CPU) and downloads the embedding model, and `next build` fetches the Inter font from Google Fonts.
+- Node.js 22.12 or newer on the host, only if you run frontend tooling outside Docker.
+- Internet access while building. The API image installs PyTorch (CPU) and downloads the embedding model. The frontend bundles Inter from npm.
 
 ## Setup
 
