@@ -7,5 +7,9 @@ mlruns/
 backend/data/
 frontend/node_modules/
 frontend/.next/
-frontend/.env.local
+.env.*
+!.env.example
+!.env.local.example
+*.tsbuildinfo
+.pytest_cache/
 temp/
