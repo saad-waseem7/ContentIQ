@@ -42,11 +42,12 @@ def _count_niche_embeddings(db: Session, niche: str) -> int:
 
 
 def _feature_fingerprint(niche_df: pd.DataFrame) -> tuple:
-    """Build a key from row count, content IDs, and the performance_z total."""
+    """Include every feature used to summarize a cluster, paired with its content ID."""
     if niche_df.empty:
-        return (0, 0, 0.0)
-    ids = int(pd.util.hash_pandas_object(niche_df["content_id"], index=False).sum())
-    return (len(niche_df), ids, round(float(niche_df["performance_z"].sum()), 6))
+        return (0, 0)
+    columns = ["content_id", "performance_z", "content_type", "hook_type", "primary_topic_tag"]
+    rows = pd.util.hash_pandas_object(niche_df[columns], index=False)
+    return (len(rows), int(rows.sum()))
 
 
 def _load_niche_embeddings(db: Session, niche: str) -> dict:

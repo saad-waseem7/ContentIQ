@@ -126,7 +126,7 @@ def test_cluster_cache_invalidated_when_feature_rows_change_with_same_embedding_
     calls = _patch_cluster_db(monkeypatch, embeddings_map)
     niche_df = _make_niche_df(labels_true, {0: "carousel", 1: "text", 2: "image", 3: "short_video"})
     # Simulate changed feature rows while keeping the embedding count fixed.
-    rebuilt_df = niche_df.assign(performance_z=niche_df["performance_z"] + 0.25)
+    rebuilt_df = niche_df.assign(primary_topic_tag="new topic")
 
     r1, _ = clustering.load_and_compute_niche_clusters(None, "fitness", niche_df)
     r2, _ = clustering.load_and_compute_niche_clusters(None, "fitness", rebuilt_df)

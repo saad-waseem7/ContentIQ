@@ -181,7 +181,7 @@ def build_insights(db, user_id: str) -> dict:
 
     niche_df_valid_topic = _valid_rows(_add_primary_topic(niche_df))
     cluster_result, label_df = insight_clustering.load_and_compute_niche_clusters(db, niche, niche_df_valid_topic)
-    cluster_result["user_cluster_summary"] = (
+    user_cluster_summary = (
         insight_clustering.build_user_cluster_summary(label_df, user_df["content_id"].tolist())
         if cluster_result.get("available") else []
     )
@@ -194,5 +194,5 @@ def build_insights(db, user_id: str) -> dict:
         "monthly_performance": monthly_performance(user_df),
         "niche_comparison": niche_comparison(user_df, niche_df, user_id),
         "niche_top_patterns": niche_top_patterns(niche_df),
-        "topic_clusters": cluster_result,
+        "topic_clusters": {**cluster_result, "user_cluster_summary": user_cluster_summary},
     }

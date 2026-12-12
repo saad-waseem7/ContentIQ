@@ -52,13 +52,15 @@ def test_200_response_shape_with_clustering_stubbed(tmp_path, monkeypatch):
     monkeypatch.setattr(leaderboard_service, "FEATURES_PATH", path)
 
     # Keep this endpoint test independent of the database embedding query.
+    cached = {"available": False, "reason_unavailable": "stubbed for test"}
     monkeypatch.setattr(
         insight_clustering, "load_and_compute_niche_clusters",
-        lambda db, niche, df: ({"available": False, "reason_unavailable": "stubbed for test"}, None)
+        lambda db, niche, df: (cached, None)
     )
 
     client = TestClient(app)
     resp = client.get(f"/insights?user_id={user_id}")
+    assert "user_cluster_summary" not in cached
     assert resp.status_code == 200
     body = resp.json()
     assert body["user_id"] == user_id

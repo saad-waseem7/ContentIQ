@@ -177,13 +177,13 @@ async function cachedGet<T>(url: string): Promise<T> {
   const promise = fetch(url)
     .then((res) => handle<T>(res))
     .then((data) => {
-      _requestCache.set(url, { timestamp: Date.now(), data });
-      _inFlight.delete(url);
+      if (_inFlight.get(url) === promise) {
+        _requestCache.set(url, { timestamp: Date.now(), data });
+      }
       return data;
     })
-    .catch((err) => {
-      _inFlight.delete(url);
-      throw err;
+    .finally(() => {
+      if (_inFlight.get(url) === promise) _inFlight.delete(url);
     });
 
   _inFlight.set(url, promise);
