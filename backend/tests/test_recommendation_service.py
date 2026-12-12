@@ -121,3 +121,22 @@ def test_base_context_tolerates_feature_tables_without_hashtag_count(monkeypatch
     })
     assert rs._build_base_user_context(None, user_df, user_df)["hashtag_count"] is None
 
+
+
+def test_followers_match_scored_platform_and_zero_vectors_are_missing(monkeypatch):
+    import uuid
+    import numpy as np
+    from datetime import datetime, timezone
+
+    ids = [str(uuid.uuid4()) for _ in range(2)]
+    monkeypatch.setattr(rs, "_get_content_embeddings", lambda db, ids: {ids[0]: np.zeros(2)})
+    df = pd.DataFrame({
+        "content_id": ids, "platform": ["instagram", "x"], "niche": "food",
+        "follower_count": [700, 90000], "content_type": "image",
+        "posted_at": [datetime(2025, 1, day, tzinfo=timezone.utc) for day in [1, 2]],
+    })
+    base = rs._build_base_user_context(None, df, df, "instagram")
+    assert base["follower_count"] == 700
+    assert rs._build_base_user_context(None, df, df, "linkedin")["follower_count"] is None
+    context = rs._complete_context_for_idea(base, {"content_type": "image"}, np.ones(2))
+    assert context["similarity_to_prior_winners"] is None

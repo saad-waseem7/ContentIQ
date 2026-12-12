@@ -97,7 +97,7 @@ These do not affect the synthetic demo. They matter if real creator data is load
 - **Follower count is not historical.** `follower_count` is the channel's current value, applied to every past post. With real data this leaks future information into training and into `follower_tier`.
 - **No metric maturity check.** Only the latest snapshot per post is used. A very recent post is compared against fully matured posts, so it can look worse than it is. The synthetic snapshots (days 1, 3 and 7) plateau quickly, which hides this.
 - **Missing engagement counts as zero.** A post with a reach value but null likes, comments, shares and saves gets an engagement rate of 0 instead of being dropped, which lowers that creator's baseline.
-- **Multi-platform creators.** `/recommend` forces the creator's most common platform and takes `follower_count` from the latest post. The generator creates one channel per creator, so the demo does not hit this.
+- **Multi-platform creators.** `/recommend` forces the creator's most common platform and takes `follower_count` from the latest post on that platform. Multiple accounts on the same platform remain pooled. The generator creates one channel per creator, so the demo does not hit this.
 
 ### LLM provider
 
