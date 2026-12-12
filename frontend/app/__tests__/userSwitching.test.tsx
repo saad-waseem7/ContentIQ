@@ -149,3 +149,14 @@ describe("recommend page state belongs to the selected user", () => {
     expect((screen.getByPlaceholderText(/topic/i) as HTMLInputElement).value).toBe("");
   });
 });
+
+it("discards a late recommendation after switching away and back", async () => {
+  let finish!: (v: unknown) => void;
+  (global.fetch as any).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  renderApp(<RecommendPage />);
+  fireEvent.click(screen.getByRole("button", { name: /generate recommendation/i }));
+  switchUserTo("user-B");
+  switchUserTo("user-A");
+  await act(async () => finish(ok(history("Outdated idea").recommendations[0])));
+  expect(screen.queryByText(/Outdated idea/)).not.toBeInTheDocument();
+});

@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { act, render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { it, expect, vi, beforeEach } from "vitest";
 import { UserProvider } from "@/lib/UserContext";
 import TryYourIdeaPanel from "../TryYourIdeaPanel";
@@ -67,3 +67,18 @@ it("clears the previous topic warning when scoring again", async () => {
   expect(screen.queryByRole("note")).not.toBeInTheDocument();
 });
 
+
+it("clears a result on edit and ignores responses for previous drafts", async () => {
+  let finish!: (response: Response) => void;
+  vi.mocked(fetch)
+    .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+    .mockResolvedValueOnce(Response.json({ predicted_score: 0.7 }));
+  renderPanel();
+  submitIdea();
+  submitIdea("new topic");
+  await screen.findByText("70%");
+  await act(async () => finish(Response.json({ predicted_score: 0.2 })));
+  expect(screen.getByText("70%")).toBeInTheDocument();
+  fireEvent.change(screen.getByPlaceholderText(/caption/i), { target: { value: "Different text" } });
+  expect(screen.queryByText("70%")).not.toBeInTheDocument();
+});
