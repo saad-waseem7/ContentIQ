@@ -6,7 +6,7 @@ The API is a FastAPI application (`backend/app/main.py`). It listens on port 800
 
 - **No authentication.** Every `user_id` and recommendation ID is caller-supplied and nothing checks who is asking. See [limitations.md](limitations.md#security-considerations).
 - **CORS.** Only the origin `http://localhost:3000` is allowed, for `GET` and `POST`, with the `Content-Type` header. The list is hard-coded in `main.py`. POSTs with a browser Origin outside the local UI and API origins return 403. Clients without an Origin retain access.
-- **IDs.** Creator IDs and recommendation IDs are UUID strings, but most endpoints take them as plain strings. A malformed ID is treated as "not found" and returns 404, not 422.
+- **IDs.** Creator IDs and recommendation IDs are UUID strings, and uppercase UUIDs also match feature rows. A malformed ID is treated as "not found" and returns 404, not 422.
 - **Errors come in two shapes.**
   - Application errors: `{"detail": "message"}`.
   - Request validation errors (HTTP 422): `{"detail": [{"type": "...", "loc": ["body", "platform"], "msg": "..."}]}`.
@@ -123,7 +123,7 @@ Returns the creator's posts ranked by `performance_z`, highest first. Only posts
 | --- | --- |
 | 404 | The user is not in the feature table |
 | 422 | `user_id` missing |
-| 503 | `features.parquet` does not exist (checked before the user lookup) |
+| 503 | `features.parquet` is missing or unreadable (checked before the user lookup) |
 
 ## GET /insights
 
@@ -163,7 +163,7 @@ Returns all insight sections in one response. Field meanings and thresholds are 
 | --- | --- |
 | 404 | The user is not in the feature table |
 | 422 | `user_id` missing |
-| 503 | `features.parquet` does not exist |
+| 503 | `features.parquet` is missing or unreadable |
 
 ## POST /recommend
 

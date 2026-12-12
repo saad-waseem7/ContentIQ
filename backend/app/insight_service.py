@@ -9,7 +9,7 @@ import pandas as pd
 
 from app import insight_clustering
 from app import insight_config as cfg
-from app.leaderboard_service import load_feature_table, UnknownUserError
+from app.leaderboard_service import canonical_user_id, load_feature_table, UnknownUserError
 
 
 def _add_primary_topic(df: pd.DataFrame) -> pd.DataFrame:
@@ -177,6 +177,7 @@ def build_user_niche_frames(user_id: str) -> tuple[pd.DataFrame, pd.DataFrame, s
 
 
 def build_insights(db, user_id: str) -> dict:
+    user_id = canonical_user_id(user_id)
     user_df, niche_df, niche = build_user_niche_frames(user_id)
 
     niche_df_valid_topic = _valid_rows(_add_primary_topic(niche_df))

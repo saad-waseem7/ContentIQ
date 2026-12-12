@@ -55,3 +55,8 @@ describe("formatIdeaText", () => {
     expect(result).toBe("[Some New Format / Totally New Hook Hook / Brand New Topic] Caption text.");
   });
 });
+it("preserves slashes within a recommendation topic", () => {
+  expect(formatIdeaText("[image / story hook / before/after] Caption")).toBe(
+    "[Image / Story Hook / Before/after] Caption"
+  );
+});

@@ -122,8 +122,8 @@ Retrieval by vector similarity was considered and deferred, because ranking by p
 
 | Cache | Scope | Key | Invalidation |
 | --- | --- | --- | --- |
-| Feature table | API process | Resolved file path | File modification time |
-| Classifier and category levels | API process | Resolved file path | File modification time |
+| Feature table | API process | Resolved file path | File identity, nanosecond modification time and size |
+| Classifier and category levels | API process | Resolved file path | File identity, nanosecond modification time and size |
 | Niche topic clusters | API process | Niche | Count of embedded posts in the niche plus a fingerprint of the niche's valid feature rows |
 | Frontend GET responses | Browser tab | Full URL | 30 second TTL, plus explicit invalidation after generating a recommendation or submitting feedback |
 

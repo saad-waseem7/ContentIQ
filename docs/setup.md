@@ -106,7 +106,7 @@ Docker is the supported route. The following works if you need a native setup. I
 | API container exits with `ValidationError ... Field required` | A required variable is missing from the root `.env` | Compare with `.env.example`. |
 | API exits with `ValueError: LLM_PROVIDER must be one of ('mock', 'gemini')` | Typo in `LLM_PROVIDER` | Fix the value in `.env` and recreate the API container |
 | API exits with `ValueError: GEMINI_API_KEY is not set` | `LLM_PROVIDER=gemini` with an empty key | Set the key, or set `LLM_PROVIDER=mock`. |
-| `503 Feature table not found at ... Run scripts/build_features.py first.` | `backend/data/features.parquet` does not exist | Run the pipeline from step 5 of the README. |
+| `503 Feature table unavailable. Run scripts/build_features.py first.` | `backend/data/features.parquet` does not exist | Run the pipeline from step 5 of the README. |
 | `503 Classifier unavailable. Run scripts/train_model.py first.` | No trained model. `/recommend` checks for it before it calls the LLM. | Run `train_model.py`. |
 | `404 No content found for user_id ...` | The ID is mistyped, is not a UUID, or is not in the feature table (creator ingested after the last `build_features.py`, or no posts with usable metrics) | Check the ID, then rebuild features. |
 | `404 User ... has no top-performing content yet ...` | The creator has no post labeled as an over-performer | Pick a creator with more history. |
