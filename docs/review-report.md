@@ -1,8 +1,66 @@
 # ContentIQ security and quality review
 
-Reviewed on 12 December 2026 on `review/hardening`, starting at `69f37d2`. The changes target a local synthetic demo. Both suites passed with 193 backend tests and 66 frontend tests. Final package audits reported zero known vulnerabilities. **Keep the stack on a trusted machine.** Anyone with direct API access can still act on any creator. Before upgrading, [back up and migrate the MLflow store](setup.md#upgrading-tracking), rebuild images, rebuild features and retrain. The old pickle classifier is ignored.
+Reviewed on 12 December 2026 on `review/hardening`, starting at `69f37d2`. The changes target a local synthetic demo. The latest suites passed with 193 backend tests and 68 frontend tests. Final package audits reported zero known vulnerabilities. **Keep the stack on a trusted machine.** Anyone with direct API access can still act on any creator. Before upgrading, [back up and migrate the MLflow store](setup.md#upgrading-tracking), rebuild images, rebuild features and retrain. The old pickle classifier is ignored.
 
-## Findings and verification
+## Follow-up on the review branch
+
+The follow-up started at `309d35d`. The original review results below remain as historical measurements. The latest run passed **193 backend tests and 68 frontend tests**. TypeScript, the production build and npm audit also passed. No new dependencies, application schema changes or migrations were required.
+
+| Severity | Finding and change | Verification |
+| --- | --- | --- |
+| Medium | A 429 from `POST /recommend` fell through to a generic error containing the raw server detail. [StatusMessage.tsx](../frontend/components/StatusMessage.tsx) now says “Recommendation limit reached. Wait 60 seconds before trying again.” This uses the API's fixed 60-second wait. | The [page test](../frontend/app/recommend/__tests__/page.test.tsx) supplies a raw message with a 429 and `Retry-After: 60` and checks the visible alert. Chrome displayed the same text on an intercepted response. The backend quota test checks rejection, the header and expiry with a controlled clock. |
+| Low | The production [host allowlist](../backend/app/main.py) included a test-only hostname. [Tests](../backend/tests/client.py) now connect as localhost. | `test_host_header_is_limited_to_local_and_compose_names` and a direct HTTP request confirmed that `Host: testserver` returns 400. The four supported names pass the endpoint test. |
+| Medium | A generation request surviving a route change could overwrite a newer recommendation for the same creator. The original navigation test only unmounted the entire tree. The [page](../frontend/app/recommend/page.tsx) invalidates pending generation on unmount. Completed cards persist in the provider, and feedback still updates the matching card ID. | Reproduced the stale card with 67 frontend passes and one failure. After the fix, both navigation cases passed, including the old response arriving last. Chrome verified that a completed card survived a History round trip. |
+| Medium | A fresh setup could overwrite an existing environment file, leave the database password inconsistent, select Python 3.14 without a wheel for the pinned NumPy, or start ingestion while Uvicorn was loading. | The [README](../README.md#setup) now warns against overwriting credentials, explains both password fields, uses Python 3.11 and retries the health check. A Python 3.14 binary-only dependency check failed on NumPy 2.2.1. The 3.11 install and generator passed. An early HTTP connection reset and a later successful health check confirmed the readiness gap. |
+| Low | The supported browser origin was easy to miss. The README now calls out `http://localhost:3000` and explicitly excludes `http://127.0.0.1:3000`. The origin policy was preserved. | The localhost preflight returned 200. The numeric loopback UI loaded but its API access failed in Chrome. Its preflight returned 400 and direct cross-origin recommendation POST returned 403. |
+
+### Fresh Compose run
+
+I used a separate project and a clean copy of Git-tracked files with the standard Compose services and no override. I ran `down -v` against the disposable baseline stack, verified removal of both volumes and checked that there was no existing feature table or classifier. The new configuration used the example template, a throwaway password in both fields and host PostgreSQL port 55439 because 5432 was occupied. Docker reused build layers. I did not open or copy any private environment files.
+
+1. All four services started. PostgreSQL and MLflow became healthy. Alembic applied all three migrations. The health endpoint reported a connected database.
+2. The host generator posted through HTTP. SQL verified 125 creators, 21,784 posts, 65,352 snapshots, no future captures, 268 baseline rows and 21,784 populated embeddings. The feature table had 39 columns and 20,571 labeled rows.
+3. Training used 16,062 training rows and 4,063 test rows. ROC-AUC was **0.7533** against a 0.5068 baseline. Average precision was 0.6522. All five SHAP checks passed. Spearman was **0.3495** against 0.0149, below the 0.40 target. The regressor remains unused for serving.
+4. MLflow reported version **3.18.1**. Run `14c5562f6ecd45098fbeed31afc670ca` finished in `contentiq-capture-aware-v1`. The logged input hash matched the feature table. I downloaded the summary, SHAP CSV, PNG and both native model packages through the tracking client. The classifier matched the serving file byte for byte. These were temporary review volumes.
+5. The README creator query returned ten creators. Direct HTTP checks covered health, Swagger, content, Insights, custom scoring, recommendation creation, dismissal and persisted history. Headless Chrome exercised the real UI and API with mock generation, including score clearing on edit, marking actioned and navigating away and back. Only the browser's 429 case used an intercepted response.
+6. No developer home-directory paths were present in this report or the inspected PR description. Documentation links resolve to repository files. A filename-only check of tracked files and a pattern scan found no private environment files, generated datasets, caches, model binaries or recognizable key formats. This is a limited scan, not a guarantee that every possible secret format is covered.
+
+The test checkpoints were 193 / 66 at baseline, 193 / 67 after the rate message, host and setup updates, and 193 / 68 after the navigation fix. The final run used the Compose services against the throwaway database. Live Gemini, the newly supplied credential, provider-specific quotas, real data and sustained concurrent load were not tested. The local API still has no authentication. The quota remains per process.
+
+### Follow-up verification commands
+
+Run these only in a disposable checkout and isolated Compose project. The first command deletes that project's volumes. The host virtual environment used Python 3.11. The browser and HTTP harnesses were temporary scripts outside the repository. The original review's scripts below show the corresponding flows.
+
+```bash
+docker compose down -v
+cp .env.example .env
+# Set matching temporary credentials and an unused host DB port before startup.
+docker compose up --build -d
+docker compose exec -T api alembic upgrade head
+python3.11 -m venv synthetic_data/venv
+source synthetic_data/venv/bin/activate
+pip install -r synthetic_data/requirements.txt
+curl -fsS --retry 30 --retry-delay 2 --retry-all-errors http://localhost:8000/health
+PYTHONUNBUFFERED=1 python synthetic_data/generator.py
+docker compose exec -T api python scripts/compute_baselines.py
+docker compose exec -T api python scripts/generate_embeddings.py
+docker compose exec -T api python scripts/build_features.py
+docker compose exec -T api python scripts/train_model.py
+docker compose exec -T db psql -U contentiq -d contentiq -c "SELECT u.id, u.niche, ch.platform, count(c.id) AS posts FROM users u JOIN channels ch ON ch.user_id = u.id JOIN content c ON c.channel_id = ch.id GROUP BY u.id, u.niche, ch.platform ORDER BY posts DESC LIMIT 10;"
+docker compose exec -T db psql -v ON_ERROR_STOP=1 -U contentiq -d contentiq < synthetic_data/validate.sql
+docker compose exec -T mlflow mlflow --version
+curl -fsS http://localhost:5001/health
+docker compose exec -T api python - < "$D/verify.py"
+"$D/tree/synthetic_data/venv/bin/python" "$D/verify_http.py"
+node "$D/browser.mjs"
+docker compose build frontend
+docker run --rm -e NEXT_TELEMETRY_DISABLED=1 "$COMPOSE_PROJECT_NAME-frontend" sh -ec 'npx tsc --noEmit && npm run build && npm audit'
+docker compose exec -T api pytest -q
+docker compose exec -T frontend npm test
+git diff --check main
+```
+
+## Original findings and verification
 
 Severity describes impact in this project. High covers potential code execution, unauthorized changes, losing data or invalidating an evaluation. Medium covers incorrect responses, cost or reliability. Low covers narrower test, documentation and tooling gaps. Test names below identify pytest cases without the `test_` prefix or the relevant Vitest file. Manual checks are detailed below.
 
@@ -40,11 +98,11 @@ SQL access reviewed in application code uses SQLAlchemy with bound values. The s
 - Frontend moves from Next 14 to [Next 15](https://nextjs.org/support-policy) 15.5.29 with React 18 retained, Node 22.12+ in local guidance and Node 22 in CI and Docker. Pins include Vitest 4.1.12, Vite 7.3.8, React plugin 5.2.0, Node types 22.15.30, PostCSS 8.5.23 including Next's override, and variable Inter 5.3.1.
 - README, setup, API, architecture, ML, Insights, recommendations, demo, development and limitations docs distinguish the new behavior from historical results. Numeric acceptance thresholds remain informational. No real credentials, user files, training data, model artifacts or package caches were added to Git.
 
-## Results
+## Original review results
 
 | Check | Observed result |
 | --- | --- |
-| pytest and npm test | Handover baseline 164 and 62. Current suites 193 and 66 in 12 frontend files. The upgraded test container reported 924 deprecation warnings, including 909 from importing SHAP in the new training tests. No warnings were suppressed to get a pass. |
+| pytest and npm test | Handover baseline 164 and 62. Initial review suites 193 and 66 in 12 frontend files. The upgraded test container reported 924 deprecation warnings, including 909 from importing SHAP in the new training tests. No warnings were suppressed to get a pass. |
 | Build | Clean npm install, Vitest, TypeScript, production build with 9 static pages, and Docker builds for API, tracking and frontend passed. The API build downloaded the real embedding model. |
 | npm audit | 12 affected entries originally, comprising 3 critical, 4 high and 5 moderate. Zero afterward, including development dependencies. |
 | pip-audit 2.10.1 | 214 package/advisory matches across 16 packages in the original API inventory plus the server pin. Zero in the upgraded inventory of 124 and independently zero across 123 packages in the fresh API image. The stock MLflow 3.18.1 image had 15 matches in pip and setuptools. The patched image had zero across 92 packages. No skipped packages in the final JSON inventories. |
