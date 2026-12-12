@@ -16,7 +16,7 @@ import pandas as pd
 from app.database import SessionLocal
 from features.builder import _load_embeddings
 from ml import config as cfg
-from ml.data_prep import load_labeled_feature_table, prepare_model_matrix, temporal_train_test_split
+from ml.data_prep import load_labeled_feature_table, split_model_matrices, temporal_train_test_split
 from ml.embedding_reduction import fit_pca, transform_content_ids
 from ml.evaluate import classification_metrics, spearman_within_user
 from ml.models import train_classifier, train_regressor
@@ -30,8 +30,8 @@ def main():
     EXPERIMENT_DIR.mkdir(parents=True, exist_ok=True)
 
     df = load_labeled_feature_table(str(FEATURES_PATH))
-    X_full = prepare_model_matrix(df)
     train_df, test_df = temporal_train_test_split(df)
+    X_train, X_test = split_model_matrices(train_df, test_df)
 
     db = SessionLocal()
     try:
@@ -44,12 +44,12 @@ def main():
     pca = fit_pca(train_content_ids, embeddings_map, n_components=PCA_COMPONENTS)
     pca_matrix = transform_content_ids(pca, df["content_id"].tolist(), embeddings_map)
     pca_df = pd.DataFrame(pca_matrix, columns=[f"pca_{i}" for i in range(PCA_COMPONENTS)], index=df.index)
-    X_full = pd.concat([X_full, pca_df], axis=1)
+    X_train = X_train.join(pca_df)
+    X_test = X_test.join(pca_df)
 
     joblib.dump(pca, EXPERIMENT_DIR / "pca.joblib")
     print(f"Explained variance ratio (sum of {PCA_COMPONENTS}): {pca.explained_variance_ratio_.sum():.4f}")
 
-    X_train, X_test = X_full.loc[train_df.index], X_full.loc[test_df.index]
     y_class_train, y_class_test = train_df[cfg.CLASSIFIER_TARGET].astype(int), test_df[cfg.CLASSIFIER_TARGET].astype(int)
     y_reg_train, y_reg_test = train_df[cfg.REGRESSOR_TARGET], test_df[cfg.REGRESSOR_TARGET]
 

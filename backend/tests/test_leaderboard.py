@@ -8,11 +8,10 @@ from datetime import datetime, timezone
 
 import pandas as pd
 import pytest
-import time
-from fastapi.testclient import TestClient
+import os
+from .client import api_client
 
 from app import leaderboard_service
-from app.main import app
 
 
 def _make_row(user_id, content_id, performance_z, has_history=True, niche="fitness", label=None):
@@ -122,8 +121,8 @@ def test_endpoint_returns_expected_shape(tmp_path, monkeypatch):
     path = _write_parquet(tmp_path, rows)
     monkeypatch.setattr(leaderboard_service, "FEATURES_PATH", path)
 
-    client = TestClient(app)
-    resp = client.get(f"/content?user_id={user_id}")
+    client = api_client()
+    resp = client.get(f"/content?user_id={user_id.upper()}")
 
     assert resp.status_code == 200
     body = resp.json()
@@ -136,7 +135,7 @@ def test_endpoint_404_on_unknown_user(tmp_path, monkeypatch):
     path = _write_parquet(tmp_path, rows)
     monkeypatch.setattr(leaderboard_service, "FEATURES_PATH", path)
 
-    client = TestClient(app)
+    client = api_client()
     resp = client.get(f"/content?user_id={uuid.uuid4()}")
     assert resp.status_code == 404
 
@@ -144,7 +143,7 @@ def test_endpoint_404_on_unknown_user(tmp_path, monkeypatch):
 def test_endpoint_503_when_feature_file_missing(tmp_path, monkeypatch):
     monkeypatch.setattr(leaderboard_service, "FEATURES_PATH", tmp_path / "nope.parquet")
 
-    client = TestClient(app)
+    client = api_client()
     resp = client.get(f"/content?user_id={uuid.uuid4()}")
     assert resp.status_code == 503
 
@@ -165,8 +164,9 @@ def test_load_feature_table_reloads_after_file_changes(tmp_path, monkeypatch):
     path = _write_parquet(tmp_path, [_make_row("u1", "c1", performance_z=1.0)])
     df1 = leaderboard_service.load_feature_table(path)
 
-    time.sleep(0.01)
+    original_stat = path.stat()
     path2 = _write_parquet(tmp_path, [_make_row("u1", "c1", performance_z=1.0), _make_row("u1", "c2", performance_z=2.0)])
+    os.utime(path2, ns=(original_stat.st_atime_ns, original_stat.st_mtime_ns))
     df2 = leaderboard_service.load_feature_table(path2)
     assert len(df2) == 2
     assert df1 is not df2
@@ -192,3 +192,12 @@ def test_leaderboard_still_ranks_everything_scored_when_the_column_is_absent(tmp
     result = leaderboard_service.build_leaderboard(user_id, _write_parquet(tmp_path, rows))
     assert result["ranked_posts"] == 2
 
+
+
+def test_unreadable_table_is_unavailable_without_exposing_path(tmp_path, monkeypatch):
+    path = tmp_path / "features.parquet"
+    path.write_bytes(b"invalid data")
+    monkeypatch.setattr(leaderboard_service, "FEATURES_PATH", path)
+    response = api_client().get("/content?user_id=user")
+    assert response.status_code == 503
+    assert str(path) not in response.text

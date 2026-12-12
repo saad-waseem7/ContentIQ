@@ -1,6 +1,6 @@
 "use client";
 
-import { Inter } from "next/font/google";
+import "@fontsource-variable/inter";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import "./globals.css";
@@ -10,7 +10,6 @@ import { RecommendationProvider } from "@/lib/RecommendationContext";
 import { themeInitScript } from "@/lib/theme";
 import ThemeToggle from "@/components/ThemeToggle";
 
-const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
 
 function NavLink({ href, children }: { href: string; children: React.ReactNode }) {
   const pathname = usePathname();
@@ -31,7 +30,7 @@ function NavLink({ href, children }: { href: string; children: React.ReactNode }
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={inter.variable}>
+    <html lang="en">
       <head>
         <title>ContentIQ</title>
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />

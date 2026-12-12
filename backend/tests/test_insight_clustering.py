@@ -70,10 +70,9 @@ def test_clustering_unavailable_when_no_real_structure():
         "performance_z": [0.0] * len(embeddings_map),
     })
     result, label_df = clustering.compute_niche_clusters(embeddings_map, niche_df)
-    # Random data can exceed the cutoff for some seeds, so only check unavailable results.
-    if result["available"] is False:
-        assert result["reason_unavailable"] is not None
-        assert label_df is None
+    assert result["available"] is False
+    assert result["reason_unavailable"] is not None
+    assert label_df is None
 
 
 def test_user_cluster_summary_counts_correctly():
@@ -126,7 +125,7 @@ def test_cluster_cache_invalidated_when_feature_rows_change_with_same_embedding_
     calls = _patch_cluster_db(monkeypatch, embeddings_map)
     niche_df = _make_niche_df(labels_true, {0: "carousel", 1: "text", 2: "image", 3: "short_video"})
     # Simulate changed feature rows while keeping the embedding count fixed.
-    rebuilt_df = niche_df.assign(performance_z=niche_df["performance_z"] + 0.25)
+    rebuilt_df = niche_df.assign(primary_topic_tag="new topic")
 
     r1, _ = clustering.load_and_compute_niche_clusters(None, "fitness", niche_df)
     r2, _ = clustering.load_and_compute_niche_clusters(None, "fitness", rebuilt_df)
@@ -145,4 +144,12 @@ def test_cluster_cache_invalidated_when_embedding_count_changes(monkeypatch):
     embeddings_map["new_post"] = next(iter(embeddings_map.values()))  # Simulate one more embedded post.
     clustering.load_and_compute_niche_clusters(None, "fitness", niche_df)
 
-    assert calls["load"] == 2    
+    assert calls["load"] == 2
+
+def test_no_displayable_cluster_is_unavailable():
+    vectors, labels = _make_separated_embeddings()
+    valid = _make_niche_df(labels[:2], {0: "carousel"})
+    result, assignments = clustering.compute_niche_clusters(vectors, valid)
+    assert not result["available"]
+    assert result["reason_unavailable"]
+    assert assignments is None

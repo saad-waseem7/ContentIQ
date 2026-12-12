@@ -31,6 +31,7 @@ export function messageForStatus(status: number, detail: string): string {
   if (status === 404) return "No data for this user ID.";
   if (status === 503) return "Backend data isn't built yet — run the pipeline scripts.";
   if (status === 502) return "Couldn't generate a recommendation. Try again.";
+  if (status === 429) return "Recommendation limit reached. Wait 60 seconds before trying again.";
   if (status === 422) return detail;
   return `Request failed: ${detail}`;
 }

@@ -96,3 +96,13 @@ def test_concurrent_reader_never_sees_a_partial_file(tmp_path):
 
     assert reads > 0
     assert torn_lengths == []
+
+def test_overlapping_writers_use_distinct_temporary_files(tmp_path):
+    target = tmp_path / "model"
+    with atomic_path(target) as first:
+        first.write_bytes(b"first")
+        with atomic_path(target) as second:
+            assert first != second
+            second.write_bytes(b"second")
+        assert target.read_bytes() == b"second"
+    assert target.read_bytes() == b"first"

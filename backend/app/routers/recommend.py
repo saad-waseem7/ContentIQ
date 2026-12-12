@@ -1,9 +1,13 @@
+from collections import deque
+from threading import Lock
+from time import monotonic
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from sqlalchemy.orm import Session
 
 from app import recommendation_service
+from app.config import settings
 from app.database import get_db
 from app.leaderboard_service import FeatureDataNotBuiltError, UnknownUserError
 from app.schemas import FeedbackRequest, RecommendationHistoryResponse, RecommendationResponse
@@ -14,6 +18,21 @@ from ml.idea_scoring import ModelArtifactsNotFoundError
 router = APIRouter()
 
 _llm_client = get_llm_client()
+_gemini_requests = deque()
+_quota_lock = Lock()
+
+
+def _check_gemini_limit():
+    if settings.llm_provider.strip().lower() != "gemini":
+        return
+    with _quota_lock:
+        now = monotonic()
+        while _gemini_requests and _gemini_requests[0] <= now - 60:
+            _gemini_requests.popleft()
+        if len(_gemini_requests) >= 3:
+            raise HTTPException(status_code=429, detail="Recommendation limit reached. Try again in a minute.",
+                                headers={"Retry-After": "60"})
+        _gemini_requests.append(now)
 
 
 def _to_response(rec) -> RecommendationResponse:
@@ -25,6 +44,7 @@ def _to_response(rec) -> RecommendationResponse:
 
 @router.post("/recommend", response_model=RecommendationResponse, status_code=201)
 def create_recommendation(user_id: Annotated[str, Query(max_length=64)], db: Session = Depends(get_db)):
+    _check_gemini_limit()
     try:
         rec = recommendation_service.generate_recommendation(db, user_id, _llm_client)
     except FeatureDataNotBuiltError as e:
@@ -37,8 +57,8 @@ def create_recommendation(user_id: Annotated[str, Query(max_length=64)], db: Ses
         recommendation_service.UserNotFoundError,
     ) as e:
         raise HTTPException(status_code=404, detail=str(e))
-    except IdeaGenerationError as e:
-        raise HTTPException(status_code=502, detail=str(e))
+    except IdeaGenerationError:
+        raise HTTPException(status_code=502, detail="Failed to generate any valid candidates.") from None
     return _to_response(rec)
 
 

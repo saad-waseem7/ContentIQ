@@ -50,7 +50,7 @@ export function RecommendationProvider({ children }: { children: ReactNode }) {
 
   return (
     <RecommendationContext.Provider
-      value={{ activeRecommendation, setActiveRecommendation, updateActiveRecommendationStatus, clearActiveRecommendation }}
+      value={{ activeRecommendation: ownerUserId === userId ? activeRecommendation : null, setActiveRecommendation, updateActiveRecommendationStatus, clearActiveRecommendation }}
     >
       {children}
     </RecommendationContext.Provider>

@@ -5,15 +5,16 @@ The API is a FastAPI application (`backend/app/main.py`). It listens on port 800
 ## Conventions
 
 - **No authentication.** Every `user_id` and recommendation ID is caller-supplied and nothing checks who is asking. See [limitations.md](limitations.md#security-considerations).
-- **CORS.** Only the origin `http://localhost:3000` is allowed, for `GET` and `POST`, with the `Content-Type` header. The list is hard-coded in `main.py`.
-- **IDs.** Creator IDs and recommendation IDs are UUID strings, but most endpoints take them as plain strings. A malformed ID is treated as "not found" and returns 404, not 422.
+- **Host header.** The local API accepts `localhost`, `127.0.0.1`, `api` and `contentiq_api`. Other hostnames return plain text HTTP 400.
+- **CORS.** Only the origin `http://localhost:3000` is allowed, for `GET` and `POST`, with the `Content-Type` header. The list is hard-coded in `main.py`. POSTs with a browser Origin outside the local UI and API origins return 403. Clients without an Origin retain access.
+- **IDs.** Creator IDs and recommendation IDs are UUID strings, and uppercase UUIDs also match feature rows. Query and path IDs longer than 64 characters return 422. Shorter malformed lookup IDs normally return 404. Invalid UUIDs in ingest bodies return 422.
 - **Errors come in two shapes.**
   - Application errors: `{"detail": "message"}`.
-  - Request validation errors (HTTP 422): `{"detail": [{"type": "...", "loc": ["body", "platform"], "msg": "...", "input": ..., "ctx": ...}]}`.
+  - Request validation errors (HTTP 422): `{"detail": [{"type": "...", "loc": ["body", "platform"], "msg": "..."}]}`.
   - An unhandled exception returns HTTP 500 with the plain text `Internal Server Error`.
-- **No pagination, rate limiting or versioning.**
+- **No pagination or versioning.**
 - **Timestamps** are ISO 8601. Send timezone-aware values.
-- **The feature table is a snapshot.** `/content`, `/insights`, `/recommend` and `/predict` read `backend/data/features.parquet` and, for the last two, `classifier.joblib`. Data ingested after the last pipeline run is not reflected. See [setup.md](setup.md#pipeline-reference).
+- **The feature table is a snapshot.** `/content`, `/insights`, `/recommend` and `/predict` read `backend/data/features.parquet` and, for the last two, `classifier.txt`. Data ingested after the last pipeline run is not reflected. See [setup.md](setup.md#pipeline-reference).
 
 ## Summary
 
@@ -40,10 +41,10 @@ Applied by Pydantic at the API boundary and returned as 422 when exceeded.
 | `content.caption`, `/predict` `sample_caption` | 5,000 characters |
 | `/predict` `primary_topic_tag` | 200 characters |
 | `content.hashtags`, `content.topic_tags` | 100 items, 200 characters each |
-| `user_id` query parameter on `/predict`, `/recommend`, `/recommendations` | 64 characters |
+| `user_id` query parameter on all endpoints | 64 characters |
 | `recommendation_id` path parameter | 64 characters |
 
-`duration_sec`, `follower_count` and the metric counts (`impressions`, `reach`, `views`, `likes`, `comments`, `shares`, `saves`, `watch_time_sec`, `avg_pct_watched`) must be zero or greater, otherwise 422. `followers_gained` may be negative. There are no upper bounds.
+`duration_sec`, `follower_count` and the metric counts (`impressions`, `reach`, `views`, `likes`, `comments`, `shares`, `saves`, `watch_time_sec`, `avg_pct_watched`) must be zero or greater, otherwise 422. `followers_gained` may be negative. Integer fields fit signed 32-bit PostgreSQL columns. Floating point values must be finite. Text must exclude NUL. Each post accepts up to 1,000 metric snapshots. POST bodies over 1 MiB return 413, including streamed requests. Validation errors omit raw input and context.
 
 ## GET /health
 
@@ -122,8 +123,8 @@ Returns the creator's posts ranked by `performance_z`, highest first. Only posts
 | Status | When |
 | --- | --- |
 | 404 | The user is not in the feature table |
-| 422 | `user_id` missing |
-| 503 | `features.parquet` does not exist (checked before the user lookup) |
+| 422 | `user_id` missing or longer than 64 characters |
+| 503 | `features.parquet` is missing or unreadable (checked before the user lookup) |
 
 ## GET /insights
 
@@ -157,13 +158,13 @@ Returns all insight sections in one response. Field meanings and thresholds are 
 }
 ```
 
-`trend.direction` is `improving`, `declining`, `stable` or `insufficient_data`. When `topic_clusters.available` is false, `reason_unavailable` explains why.
+`trend.direction` is `improving`, `declining`, `stable` or `insufficient_data`. The peer counts cover only platform and format pairs with valid creator history. When `topic_clusters.available` is false, `reason_unavailable` explains why.
 
 | Status | When |
 | --- | --- |
 | 404 | The user is not in the feature table |
-| 422 | `user_id` missing |
-| 503 | `features.parquet` does not exist |
+| 422 | `user_id` missing or longer than 64 characters |
+| 503 | `features.parquet` is missing or unreadable |
 
 ## POST /recommend
 
@@ -195,8 +196,9 @@ Response, 201:
 | --- | --- |
 | 404 | The user is not in the feature table, has no winning posts, or does not exist in PostgreSQL. A malformed ID also returns 404. |
 | 422 | `user_id` missing or longer than 64 characters |
+| 429 | Gemini mode allows three recommendation requests per API process per rolling minute across all creators. Includes failed requests. Retry after 60 seconds. |
 | 502 | The LLM failed or returned invalid output for all three candidates. Nothing is saved. |
-| 503 | `features.parquet` or the model files are missing. Both are checked before any LLM call. |
+| 503 | `features.parquet` or the model file is missing. Both are checked before any LLM call. |
 
 ## GET /recommendations
 
@@ -263,7 +265,7 @@ Response, 200:
 | Status | When |
 | --- | --- |
 | 404 | The user is not in the feature table, has no winning posts, or the ID is malformed |
-| 422 | Invalid enum value, blank caption or topic, oversized field, missing `user_id` |
-| 503 | `features.parquet` or the model files are missing |
+| 422 | Invalid enum value, blank caption or topic, oversized field, missing or oversized `user_id` |
+| 503 | `features.parquet` or the model file is missing |
 
 Unlike `/recommend`, this endpoint does not check that the user exists in PostgreSQL. The feature table alone is enough.

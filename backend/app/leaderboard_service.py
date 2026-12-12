@@ -1,4 +1,5 @@
 import threading
+import uuid
 from pathlib import Path
 from typing import Optional
 
@@ -19,7 +20,7 @@ class UnknownUserError(Exception):
 
 # Cache parsed tables by resolved path and modification time. Path-scoped entries
 # keep test fixtures separate; the lock protects concurrent cache access.
-_feature_table_cache: dict[str, tuple[float, pd.DataFrame]] = {}
+_feature_table_cache: dict[str, tuple[tuple[int, int, int], pd.DataFrame]] = {}
 _feature_table_cache_lock = threading.Lock()
 
 
@@ -32,30 +33,34 @@ def clear_feature_table_cache() -> None:
 def load_feature_table(features_path: Optional[Path] = None) -> pd.DataFrame:
     # Resolve the default at call time so tests can replace FEATURES_PATH.
     path = features_path if features_path is not None else FEATURES_PATH
-    if not path.exists():
-        raise FeatureDataNotBuiltError(
-            f"Feature table not found at {path}. Run scripts/build_features.py first."
-        )
-
     key = str(path.resolve())
-    mtime = path.stat().st_mtime
+    try:
+        with _feature_table_cache_lock:
+            stat = path.stat()
+            version = (stat.st_ino, stat.st_mtime_ns, stat.st_size)
+            cached = _feature_table_cache.get(key)
+            if cached is not None and cached[0] == version:
+                return cached[1]
+            df = pd.read_parquet(path)
+            _feature_table_cache[key] = (version, df)
+            return df
+    except (OSError, ValueError) as exc:
+        raise FeatureDataNotBuiltError(
+            "Feature table unavailable. Run scripts/build_features.py first."
+        ) from exc
 
-    with _feature_table_cache_lock:
-        cached = _feature_table_cache.get(key)
-        if cached is not None and cached[0] == mtime:
-            return cached[1]
 
-    df = pd.read_parquet(path)
-
-    with _feature_table_cache_lock:
-        _feature_table_cache[key] = (mtime, df)
-    return df
+def canonical_user_id(user_id: str) -> str:
+    try:
+        return str(uuid.UUID(user_id))
+    except ValueError:
+        return user_id
 
 
 def get_user_feature_rows(user_id: str, features_path: Optional[Path] = None) -> pd.DataFrame:
     """Return unranked feature rows shared by leaderboard and recommendation generation."""
     df = load_feature_table(features_path)
-    user_df = df[df["user_id"] == user_id]
+    user_df = df[df["user_id"] == canonical_user_id(user_id)]
     if user_df.empty:
         raise UnknownUserError(f"No content found for user_id {user_id}")
     return user_df

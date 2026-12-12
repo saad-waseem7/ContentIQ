@@ -20,7 +20,8 @@ from features.config import MIN_PRIOR_POSTS_FOR_RANKING, RECENT_POSTS_WINDOW
 from features.embeddings import embed_texts
 from llm.base import LLMClient
 from llm.coach import generate_ideas
-from ml.idea_scoring import load_category_levels, load_classifier, score_idea, topic_is_known
+from features.topics import match_topic
+from ml import idea_scoring
 
 GROUNDING_TOP_K = 5
 N_CANDIDATES = 3
@@ -115,15 +116,17 @@ def _build_creator_profile(user_df: pd.DataFrame) -> dict:
     return {"platform": platform, "content_types": formats, "topics": topics}
 
 
-def _build_base_user_context(db, user_df, winners_df) -> dict:
+def _build_base_user_context(db, user_df, winners_df, platform=None) -> dict:
     """Fields that do NOT depend on which specific idea is being scored —
     computed once per request, not once per candidate."""
     content_ids = [uuid.UUID(cid) for cid in winners_df["content_id"]]
     embeddings_map = _get_content_embeddings(db, content_ids)
     centroid = np.mean(list(embeddings_map.values()), axis=0) if embeddings_map else None
 
-    by_time = user_df.sort_values("posted_at")
+    by_time = user_df.sort_values(["posted_at", "content_id"])
     most_recent = by_time.iloc[-1]
+    channel_posts = by_time if platform is None else by_time[by_time["platform"] == platform]
+    followers = None if channel_posts.empty else channel_posts.iloc[-1]["follower_count"]
 
     planned_posted_at = datetime.now(timezone.utc)
     days_since_last_post = (planned_posted_at - most_recent["posted_at"]).total_seconds() / 86400
@@ -140,7 +143,7 @@ def _build_base_user_context(db, user_df, winners_df) -> dict:
 
     return {
         "niche": user_df["niche"].iloc[0],
-        "follower_count": most_recent["follower_count"],
+        "follower_count": followers,
         "hashtag_count": hashtag_count,
         "days_since_last_post": days_since_last_post,
         "is_first_post_for_user": False,
@@ -158,10 +161,11 @@ def _complete_context_for_idea(base_context: dict, idea: dict, caption_embedding
     content_type_share_recent = float((recent_window["content_type"] == idea["content_type"]).mean())
 
     centroid = base_context["_winner_centroid"]
+    sim = None
     if centroid is not None:
-        sim = float(np.dot(caption_embedding, centroid) / (np.linalg.norm(caption_embedding) * np.linalg.norm(centroid)))
-    else:
-        sim = None
+        scale = np.linalg.norm(caption_embedding) * np.linalg.norm(centroid)
+        if scale > 0:
+            sim = float(np.dot(caption_embedding, centroid) / scale)
 
     ctx = {k: v for k, v in base_context.items() if not k.startswith("_")}
     ctx["content_type_share_recent"] = content_type_share_recent
@@ -190,8 +194,7 @@ def generate_recommendation(db: Session, user_id: str, llm_client: LLMClient) ->
     user_uuid = _require_user(db, user_id)
 
     # Same reason: a missing model would otherwise surface only after the LLM calls were paid for.
-    load_classifier()
-    load_category_levels()
+    snapshot = idea_scoring.load_classifier()
 
     top_k = _select_grounding_posts(winners_df)
     niche = user_df["niche"].iloc[0]
@@ -204,14 +207,14 @@ def generate_recommendation(db: Session, user_id: str, llm_client: LLMClient) ->
         # The LLM only sees the platform as an instruction; scoring must use the creator's real one.
         idea["platform"] = profile["platform"]
 
-    base_context = _build_base_user_context(db, user_df, winners_df)
+    base_context = _build_base_user_context(db, user_df, winners_df, profile["platform"])
     caption_embeddings = embed_texts([idea["sample_caption"] for idea in ideas])
 
     scored_candidates = []
     for idea, embedding in zip(ideas, caption_embeddings):
         caption_embedding = np.array(embedding)
         ctx = _complete_context_for_idea(base_context, idea, caption_embedding)
-        score = score_idea(idea, ctx)
+        score = idea_scoring.score_idea(idea, ctx, snapshot)
         scored_candidates.append((idea, score))
 
     best_idea, best_score = _select_best_candidate(scored_candidates)
@@ -242,11 +245,13 @@ def score_custom_idea(db: Session, user_id: str, idea: dict) -> CustomIdeaScore:
     if winners_df.empty:
         raise NoWinningContentError(f"User {user_id} has no top-performing content yet to score against.")
 
-    base_context = _build_base_user_context(db, user_df, winners_df)
+    snapshot = idea_scoring.load_classifier()
+    base_context = _build_base_user_context(db, user_df, winners_df, idea["platform"])
     caption_embedding = np.array(embed_texts([idea["sample_caption"]])[0])
     ctx = _complete_context_for_idea(base_context, idea, caption_embedding)
-    score = score_idea(idea, ctx)
-    return CustomIdeaScore(score, topic_is_known(idea["primary_topic_tag"]))
+    score = idea_scoring.score_idea(idea, ctx, snapshot)
+    known = match_topic(idea["primary_topic_tag"], snapshot[1]["primary_topic_tag"])
+    return CustomIdeaScore(score, known is not None)
 
 
 def get_recommendation_history(db: Session, user_id: str) -> list[models.Recommendation]:

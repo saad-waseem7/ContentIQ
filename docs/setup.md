@@ -8,11 +8,13 @@ Three files can hold configuration. All three are gitignored. Only the `.example
 
 | File | Read by | Needed for Docker setup |
 | --- | --- | --- |
-| `.env` (repository root) | Docker Compose, which injects it into the `db` and `api` containers and uses it to fill `${...}` placeholders | Yes |
+| `.env` (repository root) | Docker Compose, which injects it into the `api` container and uses it to fill `${...}` placeholders | Yes |
 | `backend/.env` | The API itself, from `/app/.env` inside the container (the working directory is `/app`) | No |
 | `frontend/.env.local` | Next.js | No |
 
 The API's settings class (`backend/app/config.py`) reads real environment variables first and `.env` in its working directory second. In Docker, anything in the root `.env` is already an environment variable, so it wins over `backend/.env`. Put everything in the root `.env` and you can ignore the other two files.
+
+All four published service ports bind to IPv4 loopback. The database receives only its PostgreSQL settings. Local processes can still reach these unauthenticated services.
 
 ### Variable reference
 
@@ -27,7 +29,7 @@ The API's settings class (`backend/app/config.py`) reads real environment variab
 | `LLM_PROVIDER` | No | `mock` | `mock` or `gemini`, case-insensitive. Any other value stops the API at startup with `LLM_PROVIDER must be one of ...`. |
 | `GEMINI_API_KEY` | When `LLM_PROVIDER=gemini` | empty | Gemini client |
 | `GEMINI_MODEL` | No | `gemini-3.6-flash` | Gemini client. Set it to a model your key can call. |
-| `GEMINI_TIMEOUT_SEC` | No | `30` | Per-call deadline in seconds for each Gemini request |
+| `GEMINI_TIMEOUT_SEC` | No | `30` | Positive, finite per-call deadline in seconds for each Gemini request |
 | `NEXT_PUBLIC_API_BASE_URL` | No | `http://localhost:8000` | Frontend. Must be reachable from the browser. |
 | `NEXT_PUBLIC_DEFAULT_USER_ID` | No | empty | Frontend. Prefills the "Viewing user" box. |
 
@@ -57,13 +59,12 @@ All scripts live in `backend/scripts` and run inside the `api` container as `doc
 | `compute_baselines.py` | Latest metric snapshot per post, from PostgreSQL | `user_baselines` rows (upsert) | Median, 25th and 75th percentile per creator, platform and format, for groups with at least 3 posts. No application code reads this table. |
 | `generate_embeddings.py` | Posts with `caption_embedding IS NULL` | `content.caption_embedding` | Text is title plus caption. Posts with neither are skipped. Safe to rerun: it only fills missing vectors. |
 | `build_features.py` | Users, channels, content, latest metric snapshot, embeddings | `backend/data/features.parquet` | Rewrites the whole table. Prints row count (39 columns) and labeled-row count. |
-| `train_model.py` | `features.parquet` | `classifier.joblib`, `category_levels.json`, one MLflow run | Needs the MLflow server. See the note below. |
+| `train_model.py` | `features.parquet` | `classifier.txt`, one MLflow run | Needs the MLflow server. See the note below. |
 | `verify_mlflow.py` | none | One MLflow smoke run | Connectivity check only. |
 | `train_model_pca_experiment.py` | `features.parquet`, embeddings from PostgreSQL | `backend/data/experiments/` | Optional experiment. Does not touch the serving model. |
 
-`train_model.py` writes the serving files before it computes evaluation metrics, SHAP values or the MLflow run. If it fails later (for example because the MLflow server is down), the new `classifier.joblib` and `category_levels.json` are already in place. The PASS and FAIL lines it prints at the end are informational and do not stop or roll back anything.
+After upgrading, run `build_features.py` and `train_model.py` again. The API reads only native LightGBM `classifier.txt` with embedded category levels. Old joblib files are ignored. Only use artifacts from your own pipeline. Publication follows evaluation and tracking. Printed thresholds remain informational.
 
-The two model files must come from the same run. Copying only one of them gives the classifier a different category vocabulary than it was trained with.
 
 ### When to rerun what
 
@@ -73,7 +74,13 @@ The two model files must come from the same run. Copying only one of them gives 
 | Ingested new creators | Same as above. New creators get a 404 from the leaderboard until `build_features.py` has run. |
 | Changed feature code or `ml/config.py` | `build_features.py` if the feature table changed, then `train_model.py`. |
 | Changed only `LLM_*` settings | Recreate the API container. |
-| Retrained the model | Nothing. The API notices the new file by its modification time on the next request. |
+| Retrained the model | Nothing. The API checks the file inode, size and nanosecond modification time on the next request. |
+
+## Upgrading tracking
+
+Compose now uses MLflow 3.18.1 with proxied artifacts and an explicit host list. For existing 2.x tracking volumes, stop the tracking server, back up the volume, then run `docker compose run --build --rm mlflow mlflow db upgrade sqlite:////mlflow/mlflow.db` before starting the new server. Existing experiments retain their artifact locations. Training now uses the fresh `contentiq-capture-aware-v1` experiment for the revised feature rules and proxied artifacts. See the [MLflow upgrade guide](https://mlflow.org/docs/latest/self-hosting/architecture/backend-store/).
+
+Rebuild the API and frontend images as well. To replace stale frontend dependencies from a previous image use `docker compose up -d --build --renew-anon-volumes frontend`. Run the embedding, feature and training steps above to replace the old serving files. Use Node 22.12 or newer for local frontend work.
 
 ## Resetting state
 
@@ -95,7 +102,7 @@ Docker is the supported route. The following works if you need a native setup. I
 2. Create a Python 3.11 virtual environment in `backend/` and install `requirements.txt` and `requirements-ml.txt`. The second file pulls PyTorch from the CPU index.
 3. Export the five required variables (or create `backend/.env`) with a `DATABASE_URL` pointing at your database, for example `postgresql://user:password@localhost:5432/contentiq`.
 4. From `backend/`: `alembic upgrade head`, then `uvicorn app.main:app --port 8000`.
-5. Run the scripts from `backend/` as `python scripts/<name>.py`. `train_model.py` also needs an MLflow server and `MLFLOW_TRACKING_URI` set to it. A `file:` URI also works for a local store.
+5. Run the scripts from `backend/` as `python scripts/<name>.py`. `train_model.py` also needs an MLflow server and `MLFLOW_TRACKING_URI` set to it. For a local run use a SQLite URI such as `sqlite:////tmp/contentiq-mlflow.db`.
 6. Frontend: `cd frontend && npm ci && npm run dev`.
 
 ## Troubleshooting
@@ -104,18 +111,17 @@ Docker is the supported route. The following works if you need a native setup. I
 | --- | --- | --- |
 | API container exits with `ValidationError ... Field required` | A required variable is missing from the root `.env` | Compare with `.env.example`. |
 | API exits with `ValueError: LLM_PROVIDER must be one of ('mock', 'gemini')` | Typo in `LLM_PROVIDER` | Fix the value in `.env` and recreate the API container |
-| API exits with `ValueError: GEMINI_API_KEY is not set` | `LLM_PROVIDER=gemini` with an empty key | Set the key, or set `LLM_PROVIDER=mock`. |
-| `503 Feature table not found at ... Run scripts/build_features.py first.` | `backend/data/features.parquet` does not exist | Run the pipeline from step 5 of the README. |
-| `503 Classifier not found at ... Run scripts/train_model.py first.` | No trained model. `/recommend` checks for it before it calls the LLM. | Run `train_model.py`. |
+| API exits with `ValueError: GEMINI_API_KEY is not set` | `LLM_PROVIDER=gemini` with an empty key | For Compose, set the key in the root `.env` and recreate the API container. For local runs use `backend/.env`. To disable Gemini set `LLM_PROVIDER=mock`. |
+| `503 Feature table unavailable. Run scripts/build_features.py first.` | `backend/data/features.parquet` does not exist | Run the pipeline from step 5 of the README. |
+| `503 Classifier unavailable. Run scripts/train_model.py first.` | No trained model. `/recommend` checks for it before it calls the LLM. | Run `train_model.py`. |
 | `404 No content found for user_id ...` | The ID is mistyped, is not a UUID, or is not in the feature table (creator ingested after the last `build_features.py`, or no posts with usable metrics) | Check the ID, then rebuild features. |
 | `404 User ... has no top-performing content yet ...` | The creator has no post labeled as an over-performer | Pick a creator with more history. |
 | `404 No user found with id ...` on `/recommend` or `/recommendations` | The creator is in `features.parquet` but not in PostgreSQL, usually after `down -v` | Rerun the pipeline. |
-| `502 Failed to generate any valid candidates ...` | All three candidates failed. The inner messages name the cause, for example `Gemini API call failed or was blocked: ...` (bad key or model, quota, network, timeout) or schema validation errors. | Fix the Gemini settings or switch to the mock. Nothing is saved on failure. |
+| `502 Failed to generate any valid candidates ...` | All three candidates failed. The client retains the SDK exception class without its message in the error text. The HTTP response excludes both the exception and raw replies. | Fix the Gemini settings or switch to the mock. Nothing is saved on failure. |
 | Frontend says "Backend data isn't built yet" | The API returned 503 | Run the pipeline. |
 | Frontend says "Couldn't reach the server." | API down, wrong `NEXT_PUBLIC_API_BASE_URL`, or a CORS block | Check `http://localhost:8000/health`. The API allows only the origin `http://localhost:3000`. Opening the app at `http://127.0.0.1:3000` or another port is blocked by CORS. |
 | Compose cannot bind the database port | Something else uses the port | Change `POSTGRES_PORT`. For ports 3000, 8000 or 5001, edit the mappings in `docker-compose.yml`. |
 | `alembic` errors after `down -v` | Fresh database with no schema | Run `alembic upgrade head`. |
 | `vitest: not found` when running `npm test` on the host | `node_modules` not installed on the host | `cd frontend && npm ci`, or run the tests in the container. |
-| `npm run build` fails fetching fonts | `next/font/google` downloads Inter at build time | Build with internet access. |
 | The first `/recommend` or `/predict` after a restart is slow | The embedding model is loaded on first use | Expected. Later calls reuse it. |
-| Backend tests wrote to your database | The suite uses the database in `DATABASE_URL`. It deletes the users it created when it finishes, but not if the run is killed. | See [development.md](development.md#testing). |
+| Backend tests wrote to your database | The suite uses the database in `DATABASE_URL`. It drops its private schema on exit. Killing the process can leave the schema behind. | See [development.md](development.md#testing). |

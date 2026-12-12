@@ -1,3 +1,4 @@
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -11,9 +12,9 @@ class Settings(BaseSettings):
     llm_provider: str = "mock"
     gemini_api_key: str = ""
     gemini_model: str = "gemini-3.6-flash"
-    gemini_timeout_sec: float = 30.0
+    gemini_timeout_sec: float = Field(default=30.0, gt=0, allow_inf_nan=False)
 
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore", hide_input_in_errors=True)
 
 
 settings = Settings()

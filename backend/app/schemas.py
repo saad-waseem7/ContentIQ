@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Annotated, Optional
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from app.models import PLATFORMS, CONTENT_TYPES, HOOK_TYPES
 
 # Bound user-controlled text and tag counts at the ingestion boundary.
@@ -12,21 +12,34 @@ MAX_GOAL_TEXT = 500       # creator goal
 MAX_LONG_TEXT = 5000      # captions
 MAX_TAG_LIST_ITEMS = 100  # hashtags / topic_tags per post
 
-ShortText = Annotated[str, Field(max_length=MAX_SHORT_TEXT)]
+MAX_INT = 2**31 - 1
+Count = Annotated[int, Field(ge=0, le=MAX_INT)]
+ShortText = Annotated[str, Field(max_length=MAX_SHORT_TEXT, pattern=r"^[^\x00]*$")]
 
 
-class UserIngest(BaseModel):
+class RequestModel(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
+
+    @field_validator("*")
+    @classmethod
+    def reject_null_bytes(cls, value):
+        if isinstance(value, str) and "\x00" in value:
+            raise ValueError("NUL characters are invalid")
+        return value
+
+
+class UserIngest(RequestModel):
     id: Optional[uuid.UUID] = None
     niche: str = Field(max_length=MAX_SHORT_TEXT)
     goal: Optional[str] = Field(default=None, max_length=MAX_GOAL_TEXT)
 
 
-class ChannelIngest(BaseModel):
+class ChannelIngest(RequestModel):
     id: Optional[uuid.UUID] = None
     user_id: uuid.UUID
     platform: str
     handle: str = Field(max_length=MAX_SHORT_TEXT)
-    follower_count: Optional[int] = Field(default=None, ge=0)
+    follower_count: Optional[Count] = None
 
     @field_validator("platform")
     @classmethod
@@ -41,21 +54,21 @@ def _as_utc(value: datetime) -> datetime:
     return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
 
 
-class MetricIngest(BaseModel):
+class MetricIngest(RequestModel):
     captured_at: datetime
-    impressions: Optional[int] = Field(default=None, ge=0)
-    reach: Optional[int] = Field(default=None, ge=0)
-    views: Optional[int] = Field(default=None, ge=0)
-    likes: Optional[int] = Field(default=None, ge=0)
-    comments: Optional[int] = Field(default=None, ge=0)
-    shares: Optional[int] = Field(default=None, ge=0)
-    saves: Optional[int] = Field(default=None, ge=0)
-    watch_time_sec: Optional[int] = Field(default=None, ge=0)
+    impressions: Optional[Count] = None
+    reach: Optional[Count] = None
+    views: Optional[Count] = None
+    likes: Optional[Count] = None
+    comments: Optional[Count] = None
+    shares: Optional[Count] = None
+    saves: Optional[Count] = None
+    watch_time_sec: Optional[Count] = None
     avg_pct_watched: Optional[float] = Field(default=None, ge=0)
-    followers_gained: Optional[int] = None
+    followers_gained: Optional[int] = Field(default=None, ge=-2**31, le=MAX_INT)
 
 
-class ContentIngest(BaseModel):
+class ContentIngest(RequestModel):
     id: Optional[uuid.UUID] = None
     channel_id: uuid.UUID
     content_type: str
@@ -64,9 +77,9 @@ class ContentIngest(BaseModel):
     hashtags: Optional[list[ShortText]] = Field(default=None, max_length=MAX_TAG_LIST_ITEMS)
     topic_tags: Optional[list[ShortText]] = Field(default=None, max_length=MAX_TAG_LIST_ITEMS)
     hook_type: Optional[str] = None
-    duration_sec: Optional[int] = Field(default=None, ge=0)
+    duration_sec: Optional[Count] = None
     posted_at: datetime
-    metrics: list[MetricIngest] = Field(default_factory=list)
+    metrics: list[MetricIngest] = Field(default_factory=list, max_length=1000)
 
     @field_validator("content_type")
     @classmethod
@@ -238,12 +251,12 @@ class InsightsResponse(BaseModel):
     topic_clusters: TopicClusters
 
 
-class PredictRequest(BaseModel):
+class PredictRequest(RequestModel):
     hook_type: str
     content_type: str
     platform: str
     primary_topic_tag: str = Field(max_length=MAX_SHORT_TEXT)
-    duration_sec: Optional[int] = Field(default=None, ge=0)
+    duration_sec: Optional[Count] = None
     sample_caption: str = Field(max_length=MAX_LONG_TEXT)
 
     @field_validator("hook_type")

@@ -26,7 +26,7 @@ Nothing is written until a winner exists. A failure at any step before the inser
 
 1. **Load the creator's rows** from the feature table. Unknown creator: 404.
 2. **Select winners.** Rows where `label_overperformer` is true and `has_sufficient_group_history` is true (at least 3 earlier posts in the group). None: 404 `has no top-performing content yet`.
-3. **Check the user exists in PostgreSQL and the model files exist** before any LLM call. The feature table can list creators that were later deleted from the database, and the foreign key on `recommendations.user_id` would fail at the end. Failing early avoids paying for three LLM calls that cannot be saved. The same applies to a missing classifier: `load_classifier` and `load_category_levels` run before generation, so a missing model gives 503 with no provider calls.
+3. **Check the user exists in PostgreSQL and the model file exists** before any LLM call. The feature table can list creators that were later deleted from the database, and the foreign key on `recommendations.user_id` would fail at the end. Failing early avoids paying for three LLM calls that cannot be saved. The same applies to a missing classifier: `load_classifier` runs before generation, so a missing model gives 503 with no provider calls.
 4. **Pick grounding posts.** Up to 5 winners sorted by `performance_z`, with posts that have at least 10 earlier posts in their group (`MIN_PRIOR_POSTS_FOR_RANKING`) ranked ahead of shallower ones. Early posts have z-scores computed from very few points and are inflated, so they only fill the remaining slots. `n_prior_in_group` is explained in [insights-and-leaderboard.md](insights-and-leaderboard.md#n_prior_in_group).
 5. **Build a creator profile.** The most common platform in the creator's rows, the formats used on that platform (most frequent first) and the creator's 25 most frequent primary topics. The prompt tells the model the platform and asks it to pick a topic from this list. This keeps ideas inside vocabulary the classifier has seen.
 6. **Generate three candidates** with `ThreadPoolExecutor`, one thread each. Each gets a different strategy directive:
@@ -53,6 +53,8 @@ The model must return one JSON object with these keys: `hook_type`, `content_typ
 | `rationale` contains no digit | Attempt consumed |
 | Provider error, timeout or blocked response | Attempt consumed |
 
+The prompt quotes niches and topics as untrusted JSON strings, with up to five tags per grounding post. Captions stay out of the prompt. Responses are capped at 32,768 characters. Idea fields follow the `/predict` bounds and the posting window and rationale allow 200 and 2,000 characters respectively. HTTP 502 omits provider exceptions and invalid output.
+
 The Gemini client strips Markdown code fences from the reply before parsing, since the model often adds them.
 
 After validation passes, two repairs run without consuming an attempt:
@@ -68,7 +70,7 @@ This guards against invented statistics. It does not check that the rationale is
 
 - **Posting time is anchored to the creator's own history.** `posting_hour` and `posting_day_of_week` come from the mode across the winning posts (the lowest value wins ties). If the columns are missing or empty, the current UTC hour and weekday are used. This makes the score independent of when the request is made. The LLM's `best_posting_window` is display text only and plays no part in scoring.
 - **Recency still uses the clock.** `days_since_last_post` is the wall-clock gap between now and the creator's latest post. For a synthetic dataset whose last posts are months in the past this value is large, and it drifts upward with every day the data ages. In the shipped data the effect on predicted scores was small (mean shift 0.053, maximum 0.148, measured during the handover review), but it is real and not frozen.
-- **Context features** are computed once per request: creator niche, latest follower count, median hashtag count, content type share among the last 10 posts, and cosine similarity between the caption and the centroid of the winners' stored embeddings (`similarity_to_prior_winners`). If no winner has a stored embedding the similarity is missing.
+- **Context features** are computed once per request: creator niche, latest follower count on the scored platform (missing for a new platform), median hashtag count, content type share among the last 10 posts, and cosine similarity between the caption and the centroid of the winners' stored embeddings (`similarity_to_prior_winners`). If no winner has a stored embedding the similarity is missing.
 - **Unknown categories.** Values outside the trained levels become missing, not an error. `follower_tier` is bucketed with the same edges as training.
 
 The output is the probability that a post with these features would be an over-performer, meaning above the 75th percentile of the creator's earlier posts in its group. The base rate is about 0.25 by construction, so a score of 0.5 is already double the base rate. The frontend shows it as a percentage with a badge: 70% or more "Strong Fit", 40% or more "Worth Trying", below that "Experimental". Those cut-offs are arbitrary display choices, not calibrated thresholds.
@@ -97,8 +99,8 @@ Because the topic only has an effect when it matches something the model saw in 
 
 ## Operational notes
 
-- **Cost.** One request makes between 3 and 6 provider calls. There is no rate limit and no authentication.
+- **Cost.** One request makes between 3 and 6 provider calls. Gemini mode permits three requests per rolling minute per process across all creators, including failed requests. Beyond that the API returns 429 with `Retry-After: 60`. The frontend asks the creator to wait 60 seconds before trying again. The mock is unlimited.
 - **Latency.** Candidates run in parallel, so latency is roughly one call, up to about two timeouts if the provider stalls (`GEMINI_TIMEOUT_SEC`, default 30). The first request after a restart also loads the embedding model.
-- **Missing model files.** The classifier and category levels are loaded before any LLM call, so a missing model returns 503 without spending provider calls.
+- **Missing model file.** The classifier and category levels are loaded before any LLM call, so a missing model returns 503 without spending provider calls.
 - **Provider selection happens at import.** `get_llm_client()` runs once when the router module is imported. Change `LLM_PROVIDER` and recreate the API container.
 - **Concurrency.** The mock and Gemini clients are shared across the three threads. The classifier is shared across requests. Read-only prediction on a shared booster is assumed safe and has not been load tested.

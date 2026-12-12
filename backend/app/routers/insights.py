@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from app import insight_service
@@ -10,7 +10,7 @@ router = APIRouter()
 
 
 @router.get("/insights", response_model=InsightsResponse)
-def get_insights(user_id: str, db: Session = Depends(get_db)):
+def get_insights(user_id: str = Query(max_length=64), db: Session = Depends(get_db)):
     try:
         return insight_service.build_insights(db, user_id)
     except FeatureDataNotBuiltError as e:

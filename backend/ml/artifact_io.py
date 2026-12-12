@@ -1,4 +1,5 @@
 import os
+import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -11,7 +12,8 @@ def atomic_path(final_path: Path) -> Iterator[Path]:
     Same-filesystem replacement keeps readers from seeing a partial artifact. On failure,
     remove the temp file and leave the existing destination intact.
     """
-    tmp_path = final_path.with_name(final_path.name + ".tmp")
+    with tempfile.NamedTemporaryFile(dir=final_path.parent, suffix=".tmp", delete=False) as tmp:
+        tmp_path = Path(tmp.name)
     try:
         yield tmp_path
         os.replace(tmp_path, final_path)

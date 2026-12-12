@@ -22,7 +22,7 @@ This repository is a complete working prototype: a synthetic data generator, a F
 | Database | PostgreSQL 16 with the pgvector extension |
 | ML | LightGBM, scikit-learn, SHAP, sentence-transformers (`all-MiniLM-L6-v2`), VADER, MLflow |
 | LLM | Gemini through `google-generativeai`, or a built-in mock client |
-| Frontend | Next.js 14 (App Router), React 18, TypeScript, Tailwind CSS, Recharts |
+| Frontend | Next.js 15 (App Router), React 18, TypeScript, Tailwind CSS, Recharts |
 | Tests and CI | pytest, Vitest with React Testing Library, GitHub Actions |
 | Runtime | Docker Compose (database, API, MLflow, frontend) |
 
@@ -32,7 +32,7 @@ This repository is a complete working prototype: a synthetic data generator, a F
 synthetic_data/generator.py --POST /ingest--> FastAPI --> PostgreSQL + pgvector
                                                               |
                           batch scripts (backend/scripts), run by hand
-                          embeddings -> features.parquet -> classifier.joblib
+                          embeddings -> features.parquet -> classifier.txt
                                                               |
 Next.js  <---- JSON over HTTP ---->  FastAPI  <--- reads --- backend/data/*
                                         |
@@ -44,21 +44,23 @@ The API serves reads from precomputed files in `backend/data/`, not from live qu
 ## Prerequisites
 
 - Docker with Compose v2 (`docker compose`).
-- Python 3.10 or newer on the host, only to run the data generator (it needs `requests` and `numpy`).
-- Node.js 20 or newer on the host, only if you run frontend tooling outside Docker.
-- Internet access while building. The API image installs PyTorch (CPU) and downloads the embedding model, and `next build` fetches the Inter font from Google Fonts.
+- Python 3.11 with venv on the host for the data generator. The pinned NumPy version lacks a Python 3.14 wheel.
+- Node.js 22.12 or newer on the host, only if you run frontend tooling outside Docker.
+- Internet access while building. The API image installs PyTorch (CPU) and downloads the embedding model. The frontend bundles Inter from npm.
 
 ## Setup
 
+For an existing installation, follow the [tracking upgrade instructions](docs/setup.md#upgrading-tracking) first. Rebuild features and retrain after upgrading. Serving now requires a native LightGBM `classifier.txt`. See the [security and quality review](docs/review-report.md) for compatibility changes and test results.
+
 Commands are marked **host** (your shell, repository root) or **api container** (run through `docker compose exec`).
 
-**1. Create the environment file (host).**
+**1. Create the environment file (host).** Skip the copy if you already have a root `.env`. Copying over it replaces existing credentials.
 
 ```bash
 cp .env.example .env
 ```
 
-On Windows PowerShell use `Copy-Item .env.example .env`. Change the password in `.env`. If port 5432 is already used on your machine, set `POSTGRES_PORT=5433` (or any free port) in `.env`. Leave the port inside `DATABASE_URL` at `5432`, because that URL is used inside the Docker network. The default LLM provider is the mock, so no API key is needed to get started.
+On Windows PowerShell use `Copy-Item .env.example .env`. Set the same new password in both `POSTGRES_PASSWORD` and `DATABASE_URL` in the root `.env`. A random hexadecimal password avoids URL escaping. If port 5432 is already used on your machine, set `POSTGRES_PORT=5433` (or any free port) in `.env`. Leave the port inside `DATABASE_URL` at `5432`, because that URL is used inside the Docker network. The default LLM provider is the mock, so no API key is needed to get started.
 
 **2. Start the stack (host).**
 
@@ -72,10 +74,16 @@ docker compose up --build -d
 docker compose exec api alembic upgrade head
 ```
 
+The API may still be loading after migrations finish. Run the health check on the host and wait for `{"status":"ok","database":"connected"}` before starting the generator. If retries run out, check `docker compose logs api` and repeat the health check.
+
+```bash
+curl -fsS --retry 30 --retry-delay 2 --retry-all-errors http://localhost:8000/health
+```
+
 **4. Generate synthetic data (host).** The API from step 2 must be running, because the generator posts to `http://localhost:8000/ingest`. It creates 5 niches x 25 creators with 150 to 200 posts each, about 21.5k posts in total.
 
 ```bash
-python3 -m venv synthetic_data/venv
+python3.11 -m venv synthetic_data/venv        # Windows: py -3.11 -m venv synthetic_data/venv
 source synthetic_data/venv/bin/activate        # Windows: synthetic_data\venv\Scripts\activate
 pip install -r synthetic_data/requirements.txt
 python synthetic_data/generator.py
@@ -94,7 +102,9 @@ docker compose exec api python scripts/train_model.py
 
 `compute_baselines.py` fills the `user_baselines` table, which the application does not read today, so it can be skipped. The other three are required. `train_model.py` needs the MLflow container from step 2 to be reachable, and it prints its acceptance checks at the end. Repeat step 5 whenever data is added or changed. See [docs/setup.md](docs/setup.md) for what each script reads and writes.
 
-**6. Pick a creator and open the app.** The frontend has no user list. Paste a user ID into the "Viewing user" box. List some creators with plenty of history (host):
+**6. Pick a creator and open the app.** Use **http://localhost:3000**. Opening the UI at `http://127.0.0.1:3000` is unsupported. The page can load there, but the API only allows the `http://localhost:3000` frontend origin for browser reads and writes.
+
+The frontend has no user list. Paste a user ID into the "Viewing user" box. List some creators with plenty of history (host):
 
 ```bash
 docker compose exec db psql -U contentiq -d contentiq -c "SELECT u.id, u.niche, ch.platform, count(c.id) AS posts FROM users u JOIN channels ch ON ch.user_id = u.id JOIN content c ON c.channel_id = ch.id GROUP BY u.id, u.niche, ch.platform ORDER BY posts DESC LIMIT 10;"
@@ -112,7 +122,7 @@ Use your own `POSTGRES_USER` and `POSTGRES_DB` if you changed them.
 
 ## Configuration
 
-Docker Compose loads the root `.env` into the database and API containers. The API also reads `backend/.env` if it exists, but values already set in the container environment win over that file.
+Docker Compose uses the root `.env` for interpolation and passes it to the API. The database receives only its three PostgreSQL settings. The API also reads `backend/.env` if it exists, but values already set in the container environment win over that file.
 
 | Variable | Purpose |
 | --- | --- |
@@ -135,11 +145,11 @@ GEMINI_MODEL=a_model_name_your_key_can_use
 ## Tests
 
 ```bash
-docker compose exec api pytest -q            # backend, 164 tests
-docker compose exec frontend npm test        # frontend, 62 tests
+docker compose exec api pytest -q            # backend, 195 tests
+docker compose exec frontend npm test        # frontend, 68 tests
 ```
 
-The backend suite writes test rows to the database that `DATABASE_URL` points at and removes the users it created when the run ends. It also loads the real embedding model. Read [docs/development.md](docs/development.md#testing) before running it against data you care about.
+The backend suite creates, migrates and drops a unique test schema in the database selected by `DATABASE_URL`. Use a disposable database with pgvector installed in public. It also loads the real embedding model. Read [docs/development.md](docs/development.md#testing) before running it against data you care about.
 
 ## Documentation
 
@@ -159,7 +169,7 @@ The backend suite writes test rows to the database that `DATABASE_URL` points at
 
 - The data is synthetic and contains a deliberately planted signal, so model metrics show that the pipeline recovers that signal, not how it would perform on real creators.
 - There is no authentication. Anyone who can reach the API can read any creator's data, write through `/ingest`, and trigger LLM calls.
-- Features and model files are rebuilt by hand. New ingested data does not appear in the leaderboard, insights or recommendations until `build_features.py` runs, and the model does not learn from it until `train_model.py` runs.
+- The feature table and classifier are rebuilt by hand. New ingested data does not appear in the leaderboard, insights or recommendations until `build_features.py` runs, and the model does not learn from it until `train_model.py` runs.
 - The compose setup is a development setup: hot-reload servers, a published database port and a default password.
 
 The full list, including defects found while preparing this handover, is in [docs/limitations.md](docs/limitations.md).

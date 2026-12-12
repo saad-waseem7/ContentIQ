@@ -8,7 +8,7 @@ router = APIRouter()
 
 
 @router.get("/content", response_model=LeaderboardResponse)
-def get_content_leaderboard(user_id: str = Query(..., description="UUID of the user")):
+def get_content_leaderboard(user_id: str = Query(..., max_length=64, description="UUID of the user")):
     try:
         result = leaderboard_service.build_leaderboard(user_id)
     except leaderboard_service.FeatureDataNotBuiltError as e:

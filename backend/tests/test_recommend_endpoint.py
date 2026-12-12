@@ -9,10 +9,9 @@ from datetime import datetime, timezone
 import pandas as pd
 import numpy as np
 import pytest
-from fastapi.testclient import TestClient
+from .client import api_client
 
 from app import leaderboard_service
-from app.main import app
 from llm.mock_client import MockLLMClient
 from ml import idea_scoring
 
@@ -23,10 +22,10 @@ class _StubClassifierAscendingScores:
     one generated, which would silently pass a weaker test."""
     call_count = 0
 
-    def predict_proba(self, X):
+    def predict(self, X):
         _StubClassifierAscendingScores.call_count += 1
         score = 0.2 * _StubClassifierAscendingScores.call_count
-        return np.array([[1 - score, score]])
+        return np.array([score])
 
 
 class _ThreeDistinctIdeasClient:
@@ -56,23 +55,17 @@ class _ThreeDistinctIdeasClient:
 
 
 def _install_stub_model(tmp_path, monkeypatch):
-    """Writes minimal model artifacts. /recommend checks they exist before it calls the LLM."""
-    import json as json_module
-    import joblib
+    """Provide an in-memory model for the preflight check and scoring."""
 
-    joblib.dump(_StubClassifierAscendingScores(), tmp_path / "classifier.joblib")
-    (tmp_path / "category_levels.json").write_text(json_module.dumps({
+    snapshot = (_StubClassifierAscendingScores(), {
         "content_type": ["carousel"], "hook_type": ["story"], "platform": ["instagram"],
         "niche": ["fitness"], "duration_bucket": ["not_applicable"], "follower_tier": ["5k_to_50k"],
         "primary_topic_tag": ["transformation"],
-    }))
-    monkeypatch.setattr(idea_scoring, "MODEL_PATH", tmp_path / "classifier.joblib")
-    monkeypatch.setattr(idea_scoring, "CATEGORY_LEVELS_PATH", tmp_path / "category_levels.json")
+    })
+    monkeypatch.setattr(idea_scoring, "load_classifier", lambda: snapshot)
 
 
 def test_recommend_selects_highest_scored_candidate_not_first(tmp_path, monkeypatch):
-    import json as json_module
-    import joblib
     from app.database import SessionLocal
     from app import models as db_models
 
@@ -87,19 +80,17 @@ def test_recommend_selects_highest_scored_candidate_not_first(tmp_path, monkeypa
     monkeypatch.setattr(leaderboard_service, "FEATURES_PATH", path)
 
     _StubClassifierAscendingScores.call_count = 0
-    joblib.dump(_StubClassifierAscendingScores(), tmp_path / "classifier.joblib")
-    (tmp_path / "category_levels.json").write_text(json_module.dumps({
+    snapshot = (_StubClassifierAscendingScores(), {
         "content_type": ["carousel"], "hook_type": ["story"], "platform": ["instagram"],
         "niche": ["fitness"], "duration_bucket": ["not_applicable"], "follower_tier": ["5k_to_50k"],
         "primary_topic_tag": ["transformation"],
-    }))
-    monkeypatch.setattr(idea_scoring, "MODEL_PATH", tmp_path / "classifier.joblib")
-    monkeypatch.setattr(idea_scoring, "CATEGORY_LEVELS_PATH", tmp_path / "category_levels.json")
+    })
+    monkeypatch.setattr(idea_scoring, "load_classifier", lambda: snapshot)
 
     import app.routers.recommend as recommend_router
     monkeypatch.setattr(recommend_router, "_llm_client", _ThreeDistinctIdeasClient())
 
-    client = TestClient(app)
+    client = api_client()
     resp = client.post(f"/recommend?user_id={user_id}")
 
     assert resp.status_code == 201
@@ -160,14 +151,14 @@ def test_404_when_user_has_no_winning_content(tmp_path, monkeypatch):
     path = _write_features(tmp_path, rows)
     monkeypatch.setattr(leaderboard_service, "FEATURES_PATH", path)
 
-    client = TestClient(app)
+    client = api_client()
     resp = client.post(f"/recommend?user_id={user_id}")
     assert resp.status_code == 404
 
 
 def test_503_when_features_missing(tmp_path, monkeypatch):
     monkeypatch.setattr(leaderboard_service, "FEATURES_PATH", tmp_path / "nope.parquet")
-    client = TestClient(app)
+    client = api_client()
     resp = client.post(f"/recommend?user_id={uuid.uuid4()}")
     assert resp.status_code == 503
 
@@ -182,9 +173,9 @@ def test_503_when_model_artifacts_missing(tmp_path, monkeypatch):
     rows = [_make_row(user_id, str(uuid.uuid4()), performance_z=2.0, label=True)]
     path = _write_features(tmp_path, rows)
     monkeypatch.setattr(leaderboard_service, "FEATURES_PATH", path)
-    monkeypatch.setattr(idea_scoring, "MODEL_PATH", tmp_path / "nope.joblib")
+    monkeypatch.setattr(idea_scoring, "MODEL_PATH", tmp_path / "missing.txt")
 
-    client = TestClient(app)
+    client = api_client()
     resp = client.post(f"/recommend?user_id={user_id}")
     assert resp.status_code == 503
 
@@ -210,15 +201,15 @@ def test_502_when_llm_provider_fails_or_times_out(tmp_path, monkeypatch):
     client_stub = _TimingOutClient()
     monkeypatch.setattr(recommend_router, "_llm_client", client_stub)
 
-    resp = TestClient(app).post(f"/recommend?user_id={user_id}")
+    resp = api_client().post(f"/recommend?user_id={user_id}")
 
     assert resp.status_code == 502
-    assert "Deadline Exceeded" in resp.json()["detail"]
+    assert resp.json()["detail"] == "Failed to generate any valid candidates."
     assert client_stub.calls == 6  # 3 candidates x MAX_ATTEMPTS, then a clean failure
 
 
 def test_recommend_rejects_oversized_user_id():
-    resp = TestClient(app).post(f"/recommend?user_id={'u' * 65}")
+    resp = api_client().post(f"/recommend?user_id={'u' * 65}")
     assert resp.status_code == 422
 
 
@@ -231,34 +222,27 @@ def test_404_without_calling_llm_when_user_missing_from_db(tmp_path, monkeypatch
     rows = [_make_row(user_id, str(uuid.uuid4()), performance_z=2.0, label=True)]
     monkeypatch.setattr(leaderboard_service, "FEATURES_PATH", _write_features(tmp_path, rows))
 
-    client = TestClient(app)
+    client = api_client()
     resp = client.post(f"/recommend?user_id={user_id}")
 
     assert resp.status_code == 404
     assert llm.calls == 0
 
 
-def test_feedback_updates_status(tmp_path, monkeypatch):
-    client = TestClient(app)
-    fake_id = str(uuid.uuid4())
-    resp = client.post(f"/recommendations/{fake_id}/feedback", json={"status": "actioned"})
-    assert resp.status_code == 404
-
-
 def test_feedback_rejects_invalid_status():
-    client = TestClient(app)
+    client = api_client()
     resp = client.post(f"/recommendations/{uuid.uuid4()}/feedback", json={"status": "not_a_real_status"})
     assert resp.status_code == 422
 
 
 def test_feedback_404_on_unknown_recommendation_id():
-    client = TestClient(app)
+    client = api_client()
     resp = client.post(f"/recommendations/{uuid.uuid4()}/feedback", json={"status": "dismissed"})
     assert resp.status_code == 404
 
 
 def test_feedback_404_on_malformed_recommendation_id():
-    client = TestClient(app)
+    client = api_client()
     resp = client.post("/recommendations/not-a-uuid/feedback", json={"status": "dismissed"})
     assert resp.status_code == 404
 
@@ -266,9 +250,9 @@ def test_feedback_404_on_malformed_recommendation_id():
 class _PlatformRecordingClassifier:
     seen_platforms: list = []
 
-    def predict_proba(self, X):
+    def predict(self, X):
         _PlatformRecordingClassifier.seen_platforms.append(X["platform"].iloc[0])
-        return np.array([[0.5, 0.5]])
+        return np.array([0.5])
 
 
 class _PromptRecordingMock(MockLLMClient):
@@ -282,8 +266,6 @@ class _PromptRecordingMock(MockLLMClient):
 
 
 def test_recommend_scores_with_the_creators_platform_and_tells_the_llm_about_it(tmp_path, monkeypatch):
-    import json as json_module
-    import joblib
     import app.routers.recommend as recommend_router
 
     user_id = str(uuid.uuid4())
@@ -292,19 +274,17 @@ def test_recommend_scores_with_the_creators_platform_and_tells_the_llm_about_it(
     monkeypatch.setattr(leaderboard_service, "FEATURES_PATH", _write_features(tmp_path, rows))
 
     _PlatformRecordingClassifier.seen_platforms = []
-    joblib.dump(_PlatformRecordingClassifier(), tmp_path / "classifier.joblib")
-    (tmp_path / "category_levels.json").write_text(json_module.dumps({
+    snapshot = (_PlatformRecordingClassifier(), {
         "content_type": ["carousel"], "hook_type": ["story"], "platform": ["instagram", "tiktok"],
         "niche": ["fitness"], "duration_bucket": ["not_applicable"], "follower_tier": ["5k_to_50k"],
         "primary_topic_tag": ["transformation"],
-    }))
-    monkeypatch.setattr(idea_scoring, "MODEL_PATH", tmp_path / "classifier.joblib")
-    monkeypatch.setattr(idea_scoring, "CATEGORY_LEVELS_PATH", tmp_path / "category_levels.json")
+    })
+    monkeypatch.setattr(idea_scoring, "load_classifier", lambda: snapshot)
 
     llm = _PromptRecordingMock(response_overrides={"platform": "tiktok"})  # the LLM ignores the instruction
     monkeypatch.setattr(recommend_router, "_llm_client", llm)
 
-    resp = TestClient(app).post(f"/recommend?user_id={user_id}")
+    resp = api_client().post(f"/recommend?user_id={user_id}")
 
     assert resp.status_code == 201
     assert all("publishes on instagram" in p for p in llm.prompts)
@@ -322,9 +302,33 @@ def test_503_for_missing_model_is_raised_before_any_llm_call(tmp_path, monkeypat
     _create_db_user(user_id)
     rows = [_make_row(user_id, str(uuid.uuid4()), performance_z=2.0, label=True)]
     monkeypatch.setattr(leaderboard_service, "FEATURES_PATH", _write_features(tmp_path, rows))
-    monkeypatch.setattr(idea_scoring, "MODEL_PATH", tmp_path / "nope.joblib")
+    monkeypatch.setattr(idea_scoring, "MODEL_PATH", tmp_path / "missing.txt")
 
-    resp = TestClient(app).post(f"/recommend?user_id={user_id}")
+    resp = api_client().post(f"/recommend?user_id={user_id}")
 
     assert resp.status_code == 503
     assert llm.calls == 0
+
+def test_gemini_request_limit_is_shared_and_expires(monkeypatch):
+    from collections import deque
+    from app.routers import recommend
+
+    monkeypatch.setattr(recommend.settings, "llm_provider", "Gemini")
+    monkeypatch.setattr(recommend, "_gemini_requests", deque())
+    monkeypatch.setattr(recommend, "monotonic", lambda: 42)
+    calls = []
+
+    def fail_before_generation(db, user_id, client):
+        calls.append(user_id)
+        raise recommend.UnknownUserError("missing")
+
+    monkeypatch.setattr(recommend.recommendation_service, "generate_recommendation", fail_before_generation)
+    client = api_client()
+    for i in range(3):
+        assert client.post(f"/recommend?user_id={i}").status_code == 404
+    limited = client.post("/recommend?user_id=another")
+    assert limited.status_code == 429
+    assert limited.headers["Retry-After"] == "60"
+    assert len(calls) == 3
+    monkeypatch.setattr(recommend, "monotonic", lambda: 102)
+    assert client.post("/recommend?user_id=another").status_code == 404

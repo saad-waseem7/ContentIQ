@@ -9,7 +9,7 @@ import pandas as pd
 
 from app import insight_clustering
 from app import insight_config as cfg
-from app.leaderboard_service import load_feature_table, UnknownUserError
+from app.leaderboard_service import canonical_user_id, load_feature_table, UnknownUserError
 
 
 def _add_primary_topic(df: pd.DataFrame) -> pd.DataFrame:
@@ -120,6 +120,9 @@ def niche_comparison(user_df: pd.DataFrame, niche_df: pd.DataFrame, user_id: str
     """
     user_valid = _valid_rows(user_df)
     others_valid = _valid_rows(niche_df[niche_df["user_id"] != user_id])
+    group_cols = ["platform", "content_type"]
+    # Only peers who contribute to a matched group count toward the evidence floor.
+    others_valid = others_valid.merge(user_valid[group_cols].drop_duplicates(), on=group_cols)
     other_user_count = others_valid["user_id"].nunique()
 
     base = {
@@ -135,7 +138,6 @@ def niche_comparison(user_df: pd.DataFrame, niche_df: pd.DataFrame, user_id: str
     ):
         return insufficient
 
-    group_cols = ["platform", "content_type"]
     niche_medians = others_valid.groupby(group_cols)["performance_raw"].median().rename("niche_group_median")
     comparable = user_valid.join(niche_medians, on=group_cols).dropna(subset=["niche_group_median"])
     if len(comparable) < cfg.PERSONAL_PATTERN_MIN_N:
@@ -177,11 +179,12 @@ def build_user_niche_frames(user_id: str) -> tuple[pd.DataFrame, pd.DataFrame, s
 
 
 def build_insights(db, user_id: str) -> dict:
+    user_id = canonical_user_id(user_id)
     user_df, niche_df, niche = build_user_niche_frames(user_id)
 
     niche_df_valid_topic = _valid_rows(_add_primary_topic(niche_df))
     cluster_result, label_df = insight_clustering.load_and_compute_niche_clusters(db, niche, niche_df_valid_topic)
-    cluster_result["user_cluster_summary"] = (
+    user_cluster_summary = (
         insight_clustering.build_user_cluster_summary(label_df, user_df["content_id"].tolist())
         if cluster_result.get("available") else []
     )
@@ -194,5 +197,5 @@ def build_insights(db, user_id: str) -> dict:
         "monthly_performance": monthly_performance(user_df),
         "niche_comparison": niche_comparison(user_df, niche_df, user_id),
         "niche_top_patterns": niche_top_patterns(niche_df),
-        "topic_clusters": cluster_result,
+        "topic_clusters": {**cluster_result, "user_cluster_summary": user_cluster_summary},
     }

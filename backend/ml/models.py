@@ -5,6 +5,8 @@ from ml import config as cfg
 
 
 def train_classifier(X_train: pd.DataFrame, y_train: pd.Series) -> lgb.LGBMClassifier:
+    if y_train.nunique() != 2:
+        raise ValueError("Training requires both overperformers and non-overperformers.")
     model = lgb.LGBMClassifier(**cfg.LGBM_CLASSIFIER_PARAMS)
     model.fit(X_train, y_train)
     return model

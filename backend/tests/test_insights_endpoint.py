@@ -7,10 +7,9 @@ import uuid
 from datetime import datetime, timezone
 
 import pandas as pd
-from fastapi.testclient import TestClient
+from .client import api_client
 
 from app import insight_clustering, leaderboard_service
-from app.main import app
 
 
 def _make_row(user_id, content_id, performance_z, has_history=True, niche="fitness"):
@@ -33,14 +32,14 @@ def _write_features(tmp_path, rows) -> Path:
 def test_404_unknown_user(tmp_path, monkeypatch):
     path = _write_features(tmp_path, [_make_row(str(uuid.uuid4()), "c1", 1.0)])
     monkeypatch.setattr(leaderboard_service, "FEATURES_PATH", path)
-    client = TestClient(app)
+    client = api_client()
     resp = client.get(f"/insights?user_id={uuid.uuid4()}")
     assert resp.status_code == 404
 
 
 def test_503_when_features_missing(tmp_path, monkeypatch):
     monkeypatch.setattr(leaderboard_service, "FEATURES_PATH", tmp_path / "nope.parquet")
-    client = TestClient(app)
+    client = api_client()
     resp = client.get(f"/insights?user_id={uuid.uuid4()}")
     assert resp.status_code == 503
 
@@ -52,13 +51,15 @@ def test_200_response_shape_with_clustering_stubbed(tmp_path, monkeypatch):
     monkeypatch.setattr(leaderboard_service, "FEATURES_PATH", path)
 
     # Keep this endpoint test independent of the database embedding query.
+    cached = {"available": False, "reason_unavailable": "stubbed for test"}
     monkeypatch.setattr(
         insight_clustering, "load_and_compute_niche_clusters",
-        lambda db, niche, df: ({"available": False, "reason_unavailable": "stubbed for test"}, None)
+        lambda db, niche, df: (cached, None)
     )
 
-    client = TestClient(app)
-    resp = client.get(f"/insights?user_id={user_id}")
+    client = api_client()
+    resp = client.get(f"/insights?user_id={user_id.upper()}")
+    assert "user_cluster_summary" not in cached
     assert resp.status_code == 200
     body = resp.json()
     assert body["user_id"] == user_id

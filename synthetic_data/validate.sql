@@ -8,8 +8,8 @@ ORDER BY niche;
 -- 2. Posts per user — every user should have >= 150
 SELECT u.id, u.niche, COUNT(c.id) AS post_count
 FROM users u
-JOIN channels ch ON ch.user_id = u.id
-JOIN content c ON c.channel_id = ch.id
+LEFT JOIN channels ch ON ch.user_id = u.id
+LEFT JOIN content c ON c.channel_id = ch.id
 GROUP BY u.id, u.niche
 ORDER BY post_count ASC
 LIMIT 10;
@@ -23,7 +23,7 @@ SELECT DISTINCT c.content_type FROM content c ORDER BY 1;
 -- 4. Metrics stored, 3 snapshots per post
 SELECT c.id, COUNT(m.id) AS snapshot_count
 FROM content c
-JOIN metrics m ON m.content_id = c.id
+LEFT JOIN metrics m ON m.content_id = c.id
 GROUP BY c.id
 HAVING COUNT(m.id) != 3
 LIMIT 10;

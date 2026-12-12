@@ -19,18 +19,20 @@ export default function RecommendPage() {
 
   // Selecting a different user resets this page's transient state, and requests that were
   // started for the previous user must not touch it when they finish.
-  const selectedUserRef = useRef(userId);
+  const selection = useRef(0);
   useEffect(() => {
-    selectedUserRef.current = userId;
     setLoading(false);
     setFeedbackPending(false);
     setError(null);
+    // Invalidate in-flight generation on user changes and when leaving the page.
+    return () => { selection.current += 1; };
   }, [userId]);
 
   function handleGenerate() {
     if (!userId) return;
     const requestedFor = userId;
-    const stillSelected = () => selectedUserRef.current === requestedFor;
+    const version = selection.current;
+    const stillSelected = () => selection.current === version;
     setLoading(true);
     setError(null);
     generateRecommendation(requestedFor)
@@ -47,13 +49,14 @@ export default function RecommendPage() {
 
   function handleFeedback(status: "actioned" | "dismissed") {
     if (!activeRecommendation) return;
-    const requestedFor = userId;
-    const stillSelected = () => selectedUserRef.current === requestedFor;
+    const version = selection.current;
+    const stillSelected = () => selection.current === version;
     setFeedbackPending(true);
     setError(null);
     submitFeedback(activeRecommendation.id, status)
       .then((rec) => {
-        if (stillSelected()) updateActiveRecommendationStatus(rec);
+        // The provider checks the card ID, even if the user navigated away.
+        updateActiveRecommendationStatus(rec);
       })
       .catch((e) => {
         if (stillSelected()) setError(e instanceof ApiError ? messageForStatus(e.status, e.message) : "Couldn't reach the server.");

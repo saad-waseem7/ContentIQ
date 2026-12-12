@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { predictIdea, ApiError } from "@/lib/api";
 import { useUserId } from "@/lib/UserContext";
 import Card from "@/components/Card";
@@ -26,20 +26,36 @@ export default function TryYourIdeaPanel() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const revision = useRef(0);
+
+  function invalidateResult() {
+    revision.current += 1;
+    setScore(null);
+    setError(null);
+    setLoading(false);
+  }
+
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!userId || !topic.trim() || !caption.trim()) return;
+    const submitted = ++revision.current;
     setLoading(true);
     setError(null);
     setScore(null);
     setTopicRecognized(true);
     predictIdea(userId, { content_type: contentType, hook_type: hookType, platform, primary_topic_tag: topic.trim(), sample_caption: caption.trim() })
       .then((r) => {
+        if (submitted !== revision.current) return;
         setScore(r.predicted_score);
         setTopicRecognized(r.topic_recognized !== false);
       })
-      .catch((e) => setError(e instanceof ApiError ? messageForStatus(e.status, e.message) : "Couldn't reach the server."))
-      .finally(() => setLoading(false));
+      .catch((e) => {
+        if (submitted !== revision.current) return;
+        setError(e instanceof ApiError ? messageForStatus(e.status, e.message) : "Couldn't reach the server.");
+      })
+      .finally(() => {
+        if (submitted === revision.current) setLoading(false);
+      });
   }
 
   if (!userId) return null;
@@ -51,7 +67,7 @@ export default function TryYourIdeaPanel() {
         <InfoTooltip text="Score an idea of your own using the same trained model, without generating one via AI." />
       </div>
       <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">Enter your own content idea and see how it's predicted to perform, before you post it.</p>
-      <form onSubmit={handleSubmit} className="space-y-3">
+      <form onSubmit={handleSubmit} onChange={invalidateResult} className="space-y-3">
         <div className="grid sm:grid-cols-3 gap-3">
           <select value={contentType} onChange={(e) => setContentType(e.target.value)}
             className="h-9 border border-slate-300 dark:border-slate-600 rounded-md px-2 text-sm bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200">

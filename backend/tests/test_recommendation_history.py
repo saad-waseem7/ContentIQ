@@ -6,11 +6,10 @@ sys.path.append(str(Path(__file__).resolve().parents[1]))
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from fastapi.testclient import TestClient
+from .client import api_client
 
 from app import models
 from app.database import SessionLocal
-from app.main import app
 
 
 def _create_user(db, niche="fitness"):
@@ -47,7 +46,7 @@ def test_returns_correct_users_recommendations_newest_first():
     finally:
         db.close()
 
-    client = TestClient(app)
+    client = api_client()
     resp = client.get(f"/recommendations?user_id={user_id}")
     assert resp.status_code == 200
     body = resp.json()
@@ -62,7 +61,7 @@ def test_empty_history_for_existing_user():
     finally:
         db.close()
 
-    client = TestClient(app)
+    client = api_client()
     resp = client.get(f"/recommendations?user_id={user_id}")
     assert resp.status_code == 200
     body = resp.json()
@@ -71,13 +70,13 @@ def test_empty_history_for_existing_user():
 
 
 def test_404_for_nonexistent_user():
-    client = TestClient(app)
+    client = api_client()
     resp = client.get(f"/recommendations?user_id={uuid.uuid4()}")
     assert resp.status_code == 404
 
 
 def test_404_for_malformed_user_id():
-    client = TestClient(app)
+    client = api_client()
     resp = client.get("/recommendations?user_id=not-a-uuid")
     assert resp.status_code == 404
 
@@ -93,9 +92,21 @@ def test_no_cross_user_data_leakage():
     finally:
         db.close()
 
-    client = TestClient(app)
+    client = api_client()
     resp = client.get(f"/recommendations?user_id={user_a}")
     assert resp.status_code == 200
     body = resp.json()
     assert body["count"] == 1
     assert body["recommendations"][0]["idea_text"] == "user a idea"
+
+def test_feedback_updates_status_and_history_in_both_directions():
+    with SessionLocal() as db:
+        uid = _create_user(db)
+        rid = _create_recommendation(db, uid, datetime.now(timezone.utc))
+    client = api_client()
+    for status in ("actioned", "dismissed"):
+        response = client.post(f"/recommendations/{rid}/feedback", json={"status": status})
+        assert response.status_code == 200
+        assert response.json()["status"] == status
+        history = client.get("/recommendations", params={"user_id": str(uid)})
+        assert history.json()["recommendations"][0] == response.json()

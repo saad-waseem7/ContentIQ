@@ -41,12 +41,12 @@ The classifier is the only model used at serving time. A LightGBM regressor is t
 | --- | --- | --- | --- |
 | `db` | `pgvector/pgvector:pg16` | `${POSTGRES_PORT}` to 5432 | Data in the `pgdata` volume. Health-checked with `pg_isready`. |
 | `api` | `backend/Dockerfile` (Python 3.11) | 8000 | Starts after `db` is healthy. Runs `uvicorn --reload`. `./backend` is bind-mounted at `/app`. |
-| `mlflow` | `ghcr.io/mlflow/mlflow:v2.19.0` | 5001 to 5000 | SQLite store and artifacts in the `mlflow_data` volume. |
-| `frontend` | `frontend/Dockerfile` (Node 20) | 3000 | Runs `npm run dev`. `./frontend` is bind-mounted, with anonymous volumes over `node_modules` and `.next`. |
+| `mlflow` | `mlflow/Dockerfile` (MLflow 3.18.1 with updated packaging tools) | 5001 to 5000 | SQLite store and artifacts in the `mlflow_data` volume. |
+| `frontend` | `frontend/Dockerfile` (Node 22) | 3000 | Runs `npm run dev`. `./frontend` is bind-mounted, with anonymous volumes over `node_modules` and `.next`. |
 
 Because `./backend` is bind-mounted, the files in `backend/data/` live on your host, not in a Docker volume. They survive `docker compose down -v`; the database does not. See [setup.md](setup.md#resetting-state).
 
-`backend/.dockerignore` and `frontend/.dockerignore` keep `.env` files, virtual environments, `node_modules`, `.next`, caches and `backend/data` out of the image build context. Compose still passes the root `.env` to the containers at runtime, and the bind mounts expose your working tree to them.
+`backend/.dockerignore` and `frontend/.dockerignore` keep `.env` files, virtual environments, `node_modules`, `.next`, caches and `backend/data` out of the image build context. Compose still passes the root `.env` to the API at runtime, and the bind mounts expose your working tree to them.
 
 ## Where state lives
 
@@ -57,8 +57,7 @@ Because `./backend` is bind-mounted, the files in `backend/data/` live on your h
 | User baselines | PostgreSQL, `user_baselines` | `compute_baselines.py` | Nothing in the application |
 | Recommendations | PostgreSQL, `recommendations` | `/recommend`, feedback endpoint | `/recommendations`, feedback endpoint |
 | Feature table | `backend/data/features.parquet` | `build_features.py` | Leaderboard, insights, recommendations, prediction, `train_model.py` |
-| Classifier | `backend/data/classifier.joblib` | `train_model.py` | Recommendations, prediction |
-| Category levels | `backend/data/category_levels.json` | `train_model.py` | Recommendations, prediction |
+| Classifier | `backend/data/classifier.txt` | `train_model.py` | Recommendations, prediction |
 | PCA experiment output | `backend/data/experiments/` | `train_model_pca_experiment.py` | Nothing in the application |
 | Experiment runs, metrics, model copies | MLflow volume | `train_model.py` | MLflow UI |
 | Theme choice | Browser `localStorage`, key `contentiq-theme` | Frontend | Frontend |
@@ -109,7 +108,7 @@ Retrieval by vector similarity was considered and deferred, because ranking by p
 
 ## Request flows
 
-**Leaderboard (`GET /content`).** Load the feature table through the file-mtime cache, filter to the user, keep rows with enough prior history, sort by `performance_z`, return.
+**Leaderboard (`GET /content`).** Load the feature table through the file cache, filter to the user, keep rows with enough prior history, sort by `performance_z`, return.
 
 **Insights (`GET /insights`).** Same table, then aggregate in pandas. The only database use is loading caption embeddings for the niche's topic clusters, behind a per-niche cache.
 
@@ -123,19 +122,19 @@ Retrieval by vector similarity was considered and deferred, because ranking by p
 
 | Cache | Scope | Key | Invalidation |
 | --- | --- | --- | --- |
-| Feature table | API process | Resolved file path | File modification time |
-| Classifier and category levels | API process | Resolved file path | File modification time |
+| Feature table | API process | Resolved file path | File identity, nanosecond modification time and size |
+| Classifier and category levels | API process | Resolved file path | File identity, nanosecond modification time and size |
 | Niche topic clusters | API process | Niche | Count of embedded posts in the niche plus a fingerprint of the niche's valid feature rows |
 | Frontend GET responses | Browser tab | Full URL | 30 second TTL, plus explicit invalidation after generating a recommendation or submitting feedback |
 
 All server caches are per process. The compose setup runs one uvicorn process, so they behave as a single cache. With several workers each would hold its own copy and warm up independently.
 
-Artifact files are written atomically (write to a `.tmp` sibling, then `os.replace`), so a request never reads a half-written file. `train_model.py` writes `category_levels.json` before `classifier.joblib`. A request that lands between the two writes pairs the old model with the new levels, which is safe when a retrain adds categories.
+Each writer uses a unique sibling temporary file and publishes with `os.replace`. Each scoring request pins one native LightGBM booster with its embedded categorical levels.
 
 ## Design decisions worth knowing
 
 - **One global model with per-user features.** There is no model per creator. Per-creator behavior enters through the history-based label and features.
 - **Relative performance.** Every post is judged against the same creator's earlier posts on the same platform and format. A post can rank high on the leaderboard with a low absolute engagement rate.
-- **LLM behind an interface.** `LLMClient.generate(prompt) -> str` is the whole contract. `get_llm_client()` is called once when the recommendation router is imported, so changing provider settings needs an API restart.
+- **LLM behind an interface.** `LLMClient.generate(prompt) -> str` is the whole contract. `get_llm_client()` is called once when the recommendation router is imported, so recreate the API container after changing provider settings in the root environment file.
 - **Mock by default.** The mock client returns fixed JSON, which keeps tests and local runs free and deterministic.
 - **Insights are deterministic.** No LLM is involved in the Insights screen.

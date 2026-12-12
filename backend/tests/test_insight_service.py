@@ -131,6 +131,7 @@ def test_niche_comparison_ranks_a_10x_creator_above_peers_using_real_expanding_z
             "user_id": uid, "platform": "instagram", "content_type": "carousel", "niche": "fitness",
             "content_id": [f"{uid}-{i}" for i in range(n)], "performance_raw": raw,
             "posted_at": [datetime.now(timezone.utc) - timedelta(days=n - i) for i in range(n)],
+            "captured_at": [datetime.now(timezone.utc) - timedelta(days=n - i, hours=-12) for i in range(n)],
         })
 
     frames = [user_frame(f"peer{i}", 1.0) for i in range(12)] + [user_frame("star", 10.0)]
@@ -145,3 +146,11 @@ def test_niche_top_patterns_requires_higher_min_n_than_personal():
     df = pd.DataFrame(rows)
     result = svc.niche_top_patterns(df)
     assert result == []
+
+def test_unrelated_platforms_cannot_supply_the_peer_threshold():
+    user, niche = _niche_frames(0.1, 0.05)
+    niche.loc[~niche.user_id.isin(["u1", "other0"]), "platform"] = "linkedin"
+    comparison = svc.niche_comparison(user, niche, "u1")
+    assert comparison["sufficient_data"] is False
+    assert comparison["niche_other_users_n"] == 1
+    assert comparison["niche_total_posts_n"] == 5

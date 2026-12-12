@@ -1,6 +1,6 @@
 # Limitations, security considerations and deferred work
 
-This is the honest list. Items were found by reading the code and, where noted, by running it during the handover review. Read it before you reuse any part of the project. A short list of defects that were fixed during the handover is under [Fixed during the handover](#fixed-during-the-handover); everything else below is still open.
+The [review report](review-report.md) records the latest fixes, remaining risks and verification results. The original handover findings are retained for context.
 
 How to read the labels: **verified** means observed in the code or reproduced by running it. **Not verified** means stated from reading code or from the project owner and not exercised.
 
@@ -15,21 +15,20 @@ How to read the labels: **verified** means observed in the code or reproduced by
 
 ## Security considerations
 
-The project has no security model beyond input validation. Do not expose it to an untrusted network as it stands.
+Compose publishes services on IPv4 loopback. The API checks hosts, browser write origins and request sizes. Access still depends on a trusted local machine. Do not expose the stack to an untrusted network.
 
 | Issue | Detail |
 | --- | --- |
 | No authentication or authorization | Every endpoint is open. Anyone who can reach the API can read any creator's leaderboard, insights and recommendations by guessing or enumerating IDs, change a recommendation's status by ID, and call `/ingest`. |
 | Unauthenticated writes | `POST /ingest` creates users, channels, content and metrics for anyone. Bulk posting can fill the database. |
-| Cost abuse | `POST /recommend` makes up to 6 Gemini calls per request with no rate limit or quota. A loop of requests spends your key's quota or budget. |
-| Prompt injection surface | `niche`, topic tags and captions that reach the prompt come from ingested data. Attacker-controlled text can try to steer the model. Output is validated against closed lists and a numeric grounding check, which limits the damage, but the caption and rationale text are free-form and shown to users. |
-| Pickle deserialization | `classifier.joblib` is loaded with `joblib.load`. A tampered file runs code in the API process. Treat `backend/data/` as trusted, and never load a model from an unknown source. |
-| Default credentials and exposed port | `.env.example` is meant to be edited, but the database port is published on the host, and a weak password makes it reachable from other machines on the network. |
+| Cost abuse | `POST /recommend` makes up to 6 Gemini calls per request with a three-request rolling minute limit per process. A sustained loop or multiple workers can still consume the daily budget. |
+| Prompt injection surface | `niche` and topic tags that reach the prompt come from ingested data. Attacker-controlled text can try to steer the model. Output is validated against closed lists and a numeric grounding check, which limits the damage, but the caption and rationale text are free-form and shown to users. |
+| Default credentials and exposed port | `.env.example` is meant to be edited, but the database port is published on IPv4 loopback, so other local processes can connect. |
 | CORS | Allows `http://localhost:3000` only, hard-coded in `app/main.py`. Deploying anywhere else requires a code change. |
 | Development servers | Compose runs `uvicorn --reload` and `next dev`. They are not hardened, and `./backend` and `./frontend` are bind-mounted into the containers. |
 | Secrets in images | `backend/.dockerignore` and `frontend/.dockerignore` keep local `.env` files and virtual environments out of image builds. Compose still injects the root `.env` at runtime, so never push or share a container filesystem or volume that holds real keys. |
-| No TLS, no security headers, no request-size limits beyond field limits | Not configured. |
-| Per-process caches and a shared model | Safe with the single-process compose setup. Multi-worker behavior and heavy concurrent use were not tested. |
+| No TLS or custom security headers | Not configured. |
+| Per-process caches and a shared model | Caches and quota counters are process-local. Replacing embeddings in place without changing their count or feature inputs can leave old clusters cached. Multi-worker behavior and sustained load were not tested. |
 
 Before sharing a ZIP or a repository, check that `.env`, `backend/.env` and `frontend/.env.local` are not included. The ZIP supplied for this handover contained real `.env` files. They were not read or copied into the documentation, but if the project has been shared in that form, rotate any key that was in them.
 
@@ -45,7 +44,7 @@ These were found in review and corrected, with tests where noted. Behavior chang
 | Negative `duration_sec`, counts and follower counts were accepted | Rejected with 422. `followers_gained` may still be negative (tested) |
 | A typo in `LLM_PROVIDER` silently selected the mock | The API refuses to start, naming the allowed values (tested) |
 | One backend test failed intermittently | The test's fake LLM depended on thread arrival order. It now keys on the strategy directive. The product code was not at fault |
-| The backend suite left test users in the database | `tests/conftest.py` removes users created during the run |
+| The backend suite left test users in the database | The review pass moved test writes into a private schema |
 | `backend/.env.example` and `frontend/.env.local.example` broke the Docker setup if copied | Rewritten to be safe to copy |
 | No `.dockerignore` | Added for `backend/` and `frontend/` |
 | `validate.sql` check 7 used a window that did not match the generator | Uses Monday to Friday, 17:00 to 20:59 |
@@ -81,8 +80,6 @@ All **verified** by code reading unless stated.
 ### Data pipeline
 
 - **Manual refresh.** The feature table and model are rebuilt by running scripts by hand. There is no schedule, trigger or staleness check. New data is invisible until `build_features.py`, and the model does not learn it until `train_model.py`.
-- **`train_model.py` overwrites the serving files before it evaluates.** A failure afterwards (MLflow down, a SHAP error) leaves a new, unevaluated model in place. The pass and fail lines it prints do not roll anything back.
-- **Mismatched model files.** `classifier.joblib` and `category_levels.json` must come from the same run. Nothing verifies that.
 - **Stale `backend/data/` after a database wipe.** The files outlive `docker compose down -v` because they live on the host. The API then lists creators that no longer exist.
 - **The generator is not idempotent** and sends one HTTP request per post.
 - **`user_baselines` is unused.** `compute_baselines.py` fills it, and no application code reads it. It is a leftover of the original design.
@@ -90,7 +87,7 @@ All **verified** by code reading unless stated.
 
 ### Testing and repository hygiene
 
-- **No linter, formatter, type checker or pre-commit hooks.**
+- **No repository-wide lint, format, Python typing or pre-commit checks.** Next.js type-checks the frontend during builds.
 - **Local clutter.** Archives of this repository can contain `backend/.venv`, `frontend/node_modules`, `.next`, `.pytest_cache` and `backend/data`. All are gitignored or regenerable. Do not package them.
 
 ### Real-data caveats
@@ -100,14 +97,11 @@ These do not affect the synthetic demo. They matter if real creator data is load
 - **Follower count is not historical.** `follower_count` is the channel's current value, applied to every past post. With real data this leaks future information into training and into `follower_tier`.
 - **No metric maturity check.** Only the latest snapshot per post is used. A very recent post is compared against fully matured posts, so it can look worse than it is. The synthetic snapshots (days 1, 3 and 7) plateau quickly, which hides this.
 - **Missing engagement counts as zero.** A post with a reach value but null likes, comments, shares and saves gets an engagement rate of 0 instead of being dropped, which lowers that creator's baseline.
-- **Multi-platform creators.** `/recommend` forces the creator's most common platform and takes `follower_count` from the latest post. The generator creates one channel per creator, so the demo does not hit this.
-- **Future-dated snapshots in the synthetic data.** The generator dates posts relative to the current time, so about 2% of recent posts have snapshots dated after generation time. This is harmless.
-- **Slash in a topic.** The frontend splits the stored idea text on `/`, so a topic that contains a slash would display incorrectly. Topics are normalized, so this is unlikely.
-- **User ID matching is exact.** IDs are compared as plain strings, so an uppercase UUID returns 404 even though it is a valid UUID. The "Viewing user" box now trims whitespace, but it does not change case.
+- **Multi-platform creators.** `/recommend` forces the creator's most common platform and takes `follower_count` from the latest post on that platform. Multiple accounts on the same platform remain pooled. The generator creates one channel per creator, so the demo does not hit this.
 
 ### LLM provider
 
-- **Gemini model name is not verifiable here.** The default `GEMINI_MODEL` is `gemini-3.6-flash`. Whether your key can call that name was not checked, because the review environment had no outbound access to Google. The owner ran the live Gemini path once manually. Set `GEMINI_MODEL` explicitly.
+- **Gemini availability depends on the account.** The [live check](review-report.md#live-gemini-verification) verified one configured account. The selected model name was not collected, so availability of the default `gemini-3.6-flash` remains unconfirmed. Set `GEMINI_MODEL` to a model your account can use.
 - **Free-tier quota is small** (about 20 requests a day was observed by the maintainers). Not verified against current Google terms.
 - **Stall bound.** Per call timeout and disabled SDK retries bound a stalled provider to about two timeouts per request. This was tested with a fake model and the error path, not with a real stalled connection.
 
@@ -129,7 +123,9 @@ Items in the original product requirements document, or implied by the code, tha
 | Pagination | Not built |
 | Support for niches outside the five synthetic ones in the model | Not built |
 
-## What was not verified for this documentation
+## Original handover verification
+
+These results predate the [security and quality review](review-report.md).
 
 - Docker Compose was not run. The commands in the README follow `docker-compose.yml`, the Dockerfiles and the scripts. They were checked by reading and not executed in containers.
 - The 125-user dataset was not regenerated. Model metrics in [ml-pipeline.md](ml-pipeline.md) were reproduced by running the training code on the supplied `features.parquet`.

@@ -59,3 +59,16 @@ it("dedupes two genuinely simultaneous requests into one network call", async ()
   await Promise.all([p1, p2]);
   expect((global.fetch as any).mock.calls.length).toBe(1);
 });
+
+it("keeps the refreshed response when an invalidated request finishes last", async () => {
+  let finishOld!: (response: Response) => void;
+  vi.mocked(fetch).mockImplementationOnce(() => new Promise(resolve => { finishOld = resolve; }));
+  const old = getLeaderboard("u1");
+  invalidateCache("http://localhost:8000/content");
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json({ niche: "fresh" }));
+  await getLeaderboard("u1");
+  finishOld(Response.json({ niche: "old" }));
+  await old;
+  expect((await getLeaderboard("u1")).niche).toBe("fresh");
+  expect(fetch).toHaveBeenCalledTimes(2);
+});

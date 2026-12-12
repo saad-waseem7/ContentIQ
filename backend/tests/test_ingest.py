@@ -1,12 +1,12 @@
 import sys
+import uuid
 from pathlib import Path
 
 sys.path.append(str(Path(__file__).resolve().parents[1]))
 
-from fastapi.testclient import TestClient
-from app.main import app
+from .client import api_client
 
-client = TestClient(app)
+client = api_client()
 
 
 def test_ingest_full_flow_user_channel_content():
@@ -129,7 +129,7 @@ def _create_channel():
 def test_ingest_duplicate_content_id_returns_409_and_keeps_the_original():
     channel_id = _create_channel()
     content = {
-        "id": "7d0f3c1e-5b7a-4a43-9c5e-0d6f0f8f0a11",
+        "id": str(uuid.uuid4()),
         "channel_id": channel_id,
         "content_type": "carousel",
         "posted_at": "2026-01-01T12:00:00Z",
@@ -170,3 +170,62 @@ def test_ingest_still_allows_negative_followers_gained():
         }},
     )
     assert resp.status_code == 201
+
+def test_browser_writes_require_a_local_origin():
+    payload = {"user": {"niche": "fitness"}}
+    for origin in ("null", "https://example.org"):
+        response = client.post("/ingest", headers={"Origin": origin}, json=payload)
+        assert response.status_code == 403
+    assert client.post("/ingest", headers={"Origin": "http://localhost:3000"}, json=payload).status_code == 201
+
+
+def test_ingest_bounds_before_database_writes():
+    channel_id = _create_channel()
+    when = "2026-01-01T12:00:00Z"
+    content = {"channel_id": channel_id, "content_type": "text", "posted_at": when}
+    for change in (
+        {"duration_sec": 2**31}, {"topic_tags": ["bad\x00tag"]}, {"caption": "bad\x00text"},
+        {"metrics": [{"captured_at": when}] * 1001},
+        {"metrics": [{"captured_at": when, "followers_gained": -(2**31)-1}]},
+    ):
+        assert client.post("/ingest", json={"content": {**content, **change}}).status_code == 422
+    assert client.post("/ingest", json={"content": {**content, "duration_sec": 2**31-1}}).status_code == 201
+
+
+def test_invalid_float_and_binary_input_return_validation_errors():
+    for body in (b'{"channel":{"follower_count":NaN}}', b'\xff'):
+        response = client.post("/ingest", content=body, headers={"Content-Type": "application/octet-stream"} if body == b'\xff' else {"Content-Type": "application/json"})
+        assert response.status_code == 422
+        assert "input" not in response.json()["detail"][0]
+
+
+def test_body_limit_and_read_id_limits():
+    from app.main import MAX_BODY_BYTES
+
+    chunk = b" " * (MAX_BODY_BYTES // 2)
+    for body in (chunk * 2 + b" ", iter([chunk, chunk, b" "])):
+        assert client.post("/ingest", content=body).status_code == 413
+    for path in ("/insights", "/content"):
+        assert client.get(path, params={"user_id": "x" * 65}).status_code == 422
+
+
+def test_concurrent_create_or_return_and_content_conflict():
+    from concurrent.futures import ThreadPoolExecutor
+
+    user_id, channel_id, post_id = (str(uuid.uuid4()) for _ in range(3))
+    profile = {
+        "user": {"id": user_id, "niche": "fitness"},
+        "channel": {"id": channel_id, "user_id": user_id, "platform": "x", "handle": "one"},
+    }
+    post = {"content": {"id": post_id, "channel_id": channel_id, "content_type": "text",
+                        "posted_at": "2026-01-01T00:00:00Z"}}
+
+    def submit(payload):
+        return client.post("/ingest", json=payload).status_code
+
+    with ThreadPoolExecutor(4) as pool:
+        assert list(pool.map(submit, [profile] * 4)) == [201] * 4
+        assert sorted(pool.map(submit, [post] * 4)) == [201, 409, 409, 409]
+    other = str(uuid.uuid4())
+    assert submit({**post, "user": {"id": other, "niche": "food"}}) == 409
+    assert client.get("/recommendations", params={"user_id": other}).status_code == 404

@@ -1,6 +1,5 @@
 import sys
 from pathlib import Path
-import joblib
 import numpy as np
 from ml import idea_scoring
 
@@ -14,7 +13,6 @@ from ml.idea_scoring import (
     ModelArtifactsNotFoundError,
     apply_known_category_levels,
     build_idea_feature_row,
-    load_category_levels,
     load_classifier,
     resolve_topic,
     score_idea,
@@ -41,10 +39,6 @@ USER_CONTEXT = {
     "planned_posted_at": datetime(2026, 1, 1, 19, 0, tzinfo=timezone.utc),
 }
 
-class _DummyClassifierForCacheTest:
-    def predict_proba(self, X):
-        return [[0.5, 0.5]]
-
 def test_feature_row_has_all_required_columns():
     df = build_idea_feature_row(IDEA, USER_CONTEXT)
     expected_before_prepare = [
@@ -69,12 +63,9 @@ def test_apply_known_category_levels_handles_unseen_value_as_nan():
 
 
 def test_score_idea_raises_when_artifacts_missing(monkeypatch, tmp_path):
-    monkeypatch.setattr("ml.idea_scoring.MODEL_PATH", tmp_path / "nope.joblib")
+    monkeypatch.setattr("ml.idea_scoring.MODEL_PATH", tmp_path / "missing.txt")
     with pytest.raises(ModelArtifactsNotFoundError):
         load_classifier()
-    monkeypatch.setattr("ml.idea_scoring.CATEGORY_LEVELS_PATH", tmp_path / "nope.json")
-    with pytest.raises(ModelArtifactsNotFoundError):
-        load_category_levels()
 
 
 def test_build_idea_feature_row_uses_best_posting_time_when_present():
@@ -105,12 +96,27 @@ def test_build_idea_feature_row_is_weekend_derived_from_best_weekday():
 def test_load_classifier_uses_cache_on_second_call(tmp_path, monkeypatch):
     idea_scoring.clear_artifact_cache()
 
-    joblib.dump(_DummyClassifierForCacheTest(), tmp_path / "classifier.joblib")
-    monkeypatch.setattr(idea_scoring, "MODEL_PATH", tmp_path / "classifier.joblib")
+    import lightgbm as lgb
+    import pandas as pd
+    from ml.data_prep import prepare_model_matrix
+
+    row = build_idea_feature_row(IDEA, USER_CONTEXT)
+    other = build_idea_feature_row(dict(IDEA, sample_caption="short"), USER_CONTEXT)
+    X = prepare_model_matrix(pd.concat([row, other] * 10, ignore_index=True))
+    model = lgb.LGBMClassifier(n_estimators=3, min_child_samples=1, n_jobs=1, verbosity=-1)
+    model.fit(X, [1, 0] * 10)
+    path = tmp_path / "classifier.txt"
+    model.booster_.save_model(str(path))
+    monkeypatch.setattr(idea_scoring, "MODEL_PATH", path)
 
     m1 = idea_scoring.load_classifier()
     m2 = idea_scoring.load_classifier()
     assert m1 is m2
+    assert m1[1]["primary_topic_tag"] == ["transformation"]
+    assert score_idea(IDEA, USER_CONTEXT, m1) == pytest.approx(model.predict_proba(X)[0, 1])
+    path.write_text("invalid classifier")
+    with pytest.raises(ModelArtifactsNotFoundError):
+        load_classifier()
 
 
 def test_hashtag_count_comes_from_the_user_context_not_a_hardcoded_zero():
@@ -133,18 +139,17 @@ class _TopicRecordingClassifier:
     def __init__(self):
         self.seen = []
 
-    def predict_proba(self, X):
+    def predict(self, X):
         self.seen.append(X["primary_topic_tag"].iloc[0])
-        return np.array([[0.4, 0.6]])
+        return np.array([0.6])
 
 
 def test_score_idea_sees_the_trained_topic_level_when_typed_with_different_spelling(monkeypatch):
     classifier = _TopicRecordingClassifier()
-    monkeypatch.setattr(idea_scoring, "load_classifier", lambda: classifier)
-    monkeypatch.setattr(idea_scoring, "load_category_levels", lambda: {"primary_topic_tag": ["transformation"]})
+    snapshot = (classifier, {"primary_topic_tag": ["transformation"]})
 
-    score_idea(dict(IDEA, primary_topic_tag="Transformation"), USER_CONTEXT)
-    score_idea(dict(IDEA, primary_topic_tag="never seen topic"), USER_CONTEXT)
+    score_idea(dict(IDEA, primary_topic_tag="Transformation"), USER_CONTEXT, snapshot)
+    score_idea(dict(IDEA, primary_topic_tag="never seen topic"), USER_CONTEXT, snapshot)
 
     assert classifier.seen[0] == "transformation"
     assert classifier.seen[1] != classifier.seen[1]  # NaN: an unknown topic is scored as missing
