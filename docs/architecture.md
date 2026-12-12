@@ -108,7 +108,7 @@ Retrieval by vector similarity was considered and deferred, because ranking by p
 
 ## Request flows
 
-**Leaderboard (`GET /content`).** Load the feature table through the file-mtime cache, filter to the user, keep rows with enough prior history, sort by `performance_z`, return.
+**Leaderboard (`GET /content`).** Load the feature table through the file cache, filter to the user, keep rows with enough prior history, sort by `performance_z`, return.
 
 **Insights (`GET /insights`).** Same table, then aggregate in pandas. The only database use is loading caption embeddings for the niche's topic clusters, behind a per-niche cache.
 
@@ -135,6 +135,6 @@ Each writer uses a unique sibling temporary file and publishes with `os.replace`
 
 - **One global model with per-user features.** There is no model per creator. Per-creator behavior enters through the history-based label and features.
 - **Relative performance.** Every post is judged against the same creator's earlier posts on the same platform and format. A post can rank high on the leaderboard with a low absolute engagement rate.
-- **LLM behind an interface.** `LLMClient.generate(prompt) -> str` is the whole contract. `get_llm_client()` is called once when the recommendation router is imported, so changing provider settings needs an API restart.
+- **LLM behind an interface.** `LLMClient.generate(prompt) -> str` is the whole contract. `get_llm_client()` is called once when the recommendation router is imported, so recreate the API container after changing provider settings in the root environment file.
 - **Mock by default.** The mock client returns fixed JSON, which keeps tests and local runs free and deterministic.
 - **Insights are deterministic.** No LLM is involved in the Insights screen.

@@ -33,7 +33,7 @@ docker-compose.yml
 - **Services take plain data.** `leaderboard_service`, `insight_service` and `recommendation_service` hold the logic. Routers translate domain exceptions (`UnknownUserError`, `FeatureDataNotBuiltError`, `NoWinningContentError`, `ModelArtifactsNotFoundError`, `IdeaGenerationError`, `UserNotFoundError`, `UnknownRecommendationError`) into HTTP status codes.
 - **Closed value lists** (platforms, content types, hook types) are defined once in `app/models.py` and reused by Pydantic schemas, the LLM output validator and the database CHECK constraints.
 - **Artifacts are written atomically** through `ml/artifact_io.py`. Use it for any new file that the API reads.
-- **Caches are keyed by file modification time** (feature table, classifier, category levels) or by a data fingerprint (niche clusters). If you add another cache, define how it invalidates before relying on it.
+- **File caches** check inode, nanosecond modification time and size for the feature table and classifier. Niche clusters use an embedding count and a fingerprint of the feature rows. If you add another cache, define how it invalidates before relying on it.
 
 ## Frontend state handling
 

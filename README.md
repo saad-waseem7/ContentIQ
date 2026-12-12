@@ -44,7 +44,7 @@ The API serves reads from precomputed files in `backend/data/`, not from live qu
 ## Prerequisites
 
 - Docker with Compose v2 (`docker compose`).
-- Python 3.10 or newer on the host, only to run the data generator (it needs `requests` and `numpy`).
+- Python 3.11 with venv on the host for the data generator. The pinned NumPy version lacks a Python 3.14 wheel.
 - Node.js 22.12 or newer on the host, only if you run frontend tooling outside Docker.
 - Internet access while building. The API image installs PyTorch (CPU) and downloads the embedding model. The frontend bundles Inter from npm.
 
@@ -54,13 +54,13 @@ For an existing installation, follow the [tracking upgrade instructions](docs/se
 
 Commands are marked **host** (your shell, repository root) or **api container** (run through `docker compose exec`).
 
-**1. Create the environment file (host).**
+**1. Create the environment file (host).** Skip the copy if you already have a root `.env`. Copying over it replaces existing credentials.
 
 ```bash
 cp .env.example .env
 ```
 
-On Windows PowerShell use `Copy-Item .env.example .env`. Change the password in `.env`. If port 5432 is already used on your machine, set `POSTGRES_PORT=5433` (or any free port) in `.env`. Leave the port inside `DATABASE_URL` at `5432`, because that URL is used inside the Docker network. The default LLM provider is the mock, so no API key is needed to get started.
+On Windows PowerShell use `Copy-Item .env.example .env`. Set the same new password in both `POSTGRES_PASSWORD` and `DATABASE_URL` in the root `.env`. A random hexadecimal password avoids URL escaping. If port 5432 is already used on your machine, set `POSTGRES_PORT=5433` (or any free port) in `.env`. Leave the port inside `DATABASE_URL` at `5432`, because that URL is used inside the Docker network. The default LLM provider is the mock, so no API key is needed to get started.
 
 **2. Start the stack (host).**
 
@@ -74,10 +74,16 @@ docker compose up --build -d
 docker compose exec api alembic upgrade head
 ```
 
+The API may still be loading after migrations finish. Run the health check on the host and wait for `{"status":"ok","database":"connected"}` before starting the generator. If retries run out, check `docker compose logs api` and repeat the health check.
+
+```bash
+curl -fsS --retry 30 --retry-delay 2 --retry-all-errors http://localhost:8000/health
+```
+
 **4. Generate synthetic data (host).** The API from step 2 must be running, because the generator posts to `http://localhost:8000/ingest`. It creates 5 niches x 25 creators with 150 to 200 posts each, about 21.5k posts in total.
 
 ```bash
-python3 -m venv synthetic_data/venv
+python3.11 -m venv synthetic_data/venv        # Windows: py -3.11 -m venv synthetic_data/venv
 source synthetic_data/venv/bin/activate        # Windows: synthetic_data\venv\Scripts\activate
 pip install -r synthetic_data/requirements.txt
 python synthetic_data/generator.py
@@ -96,7 +102,9 @@ docker compose exec api python scripts/train_model.py
 
 `compute_baselines.py` fills the `user_baselines` table, which the application does not read today, so it can be skipped. The other three are required. `train_model.py` needs the MLflow container from step 2 to be reachable, and it prints its acceptance checks at the end. Repeat step 5 whenever data is added or changed. See [docs/setup.md](docs/setup.md) for what each script reads and writes.
 
-**6. Pick a creator and open the app.** The frontend has no user list. Paste a user ID into the "Viewing user" box. List some creators with plenty of history (host):
+**6. Pick a creator and open the app.** Use **http://localhost:3000**. Opening the UI at `http://127.0.0.1:3000` is unsupported. The page can load there, but the API only allows the `http://localhost:3000` frontend origin for browser reads and writes.
+
+The frontend has no user list. Paste a user ID into the "Viewing user" box. List some creators with plenty of history (host):
 
 ```bash
 docker compose exec db psql -U contentiq -d contentiq -c "SELECT u.id, u.niche, ch.platform, count(c.id) AS posts FROM users u JOIN channels ch ON ch.user_id = u.id JOIN content c ON c.channel_id = ch.id GROUP BY u.id, u.niche, ch.platform ORDER BY posts DESC LIMIT 10;"
