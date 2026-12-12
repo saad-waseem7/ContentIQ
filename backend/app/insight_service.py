@@ -120,6 +120,9 @@ def niche_comparison(user_df: pd.DataFrame, niche_df: pd.DataFrame, user_id: str
     """
     user_valid = _valid_rows(user_df)
     others_valid = _valid_rows(niche_df[niche_df["user_id"] != user_id])
+    group_cols = ["platform", "content_type"]
+    # Only peers who contribute to a matched group count toward the evidence floor.
+    others_valid = others_valid.merge(user_valid[group_cols].drop_duplicates(), on=group_cols)
     other_user_count = others_valid["user_id"].nunique()
 
     base = {
@@ -135,7 +138,6 @@ def niche_comparison(user_df: pd.DataFrame, niche_df: pd.DataFrame, user_id: str
     ):
         return insufficient
 
-    group_cols = ["platform", "content_type"]
     niche_medians = others_valid.groupby(group_cols)["performance_raw"].median().rename("niche_group_median")
     comparable = user_valid.join(niche_medians, on=group_cols).dropna(subset=["niche_group_median"])
     if len(comparable) < cfg.PERSONAL_PATTERN_MIN_N:

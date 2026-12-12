@@ -87,7 +87,7 @@ def compute_niche_clusters(embeddings_map: dict, niche_df_valid_with_topic: pd.D
     if len(embeddings_map) < cfg.CLUSTER_MIN_NICHE_POSTS:
         return {"available": False, "reason_unavailable": "Not enough content in this niche to cluster reliably."}, None
 
-    content_ids = list(embeddings_map.keys())
+    content_ids = sorted(embeddings_map)
     matrix = np.stack([embeddings_map[cid] for cid in content_ids])
     best_k, best_score, labels = _choose_k(matrix)
 
@@ -114,6 +114,11 @@ def compute_niche_clusters(embeddings_map: dict, niche_df_valid_with_topic: pd.D
             "dominant_topic_tag": _dominant_value(group["primary_topic_tag"]),
             "is_high_performing": bool(group["performance_z"].mean() > 0.5),
         })
+    if not clusters:
+        return {
+            "available": False,
+            "reason_unavailable": "No topic cluster has enough posts with performance history.",
+        }, None
     clusters.sort(key=lambda c: c["mean_performance_z"], reverse=True)
 
     return {

@@ -89,12 +89,12 @@ Mean `performance_z` per calendar month (`YYYY-MM`, from `posted_at`) for months
 
 Compares absolute engagement, because `performance_z` cannot be compared between creators: each creator's own z-scores average near zero by construction.
 
-1. Collect other creators' valid posts in the same niche.
+1. Collect other creators' valid posts in the same niche, restricted to platform and format pairs with valid posts from this creator.
 2. For each platform and content type, take the median `performance_raw` of those posts.
 3. Match the creator's valid posts to the medians for the same platform and content type. Posts whose group has no niche posts are dropped.
 4. `engagement_ratio` is the creator's median `performance_raw` divided by the median of the matched niche medians.
 
-Gates, all required: at least **10** other creators in the niche, at least **50** valid niche posts from them, and at least **5** of the creator's posts matched. Otherwise `sufficient_data` is false and the counts explain why. `user_n` in a successful response is the number of matched posts, which can be lower than the creator's valid post count.
+Gates, all required: at least **10** other creators contributing to matched groups, at least **50** matched peer posts from them, and at least **5** of the creator's posts matched. Otherwise `sufficient_data` is false and the counts explain why. `user_n` in a successful response is the number of matched posts, which can be lower than the creator's valid post count.
 
 A ratio of 1.2 means the creator's typical matched post has 20 percent more engagement per unit of reach than the niche's typical post of the same kind. It uses the reach-based rate on the latest snapshot, so it inherits the limits of that metric (reach is a platform-specific number and the synthetic data does not model platform differences in how it is reported).
 
@@ -109,7 +109,7 @@ Groups the niche's captions by meaning.
 1. Load every caption embedding for the niche from PostgreSQL (all posts with an embedding, not only valid rows). Fewer than **100** embedded posts: `available` is false.
 2. Run KMeans for k = 3 to 6 (`random_state=42`, `n_init=10`) on the 384-dimensional vectors and keep the k with the best silhouette score.
 3. If the best silhouette score is below **0.12**, `available` is false and the score is reported. The threshold is intentionally low because silhouette scores on raw sentence embeddings are low even for real structure. It is a judgment call, not derived.
-4. Join the labels to the niche's valid rows. Clusters with fewer than **5** valid posts are dropped. For each remaining cluster the response gives its size, mean `performance_z`, the majority content type, hook type and primary topic, and `is_high_performing` (mean z above 0.5). Clusters are sorted by mean z.
+4. Join the labels to the niche's valid rows. Clusters with fewer than **5** valid posts are dropped. If none qualify, the section is unavailable. For each remaining cluster the response gives its size, mean `performance_z`, the majority content type, hook type and primary topic, and `is_high_performing` (mean z above 0.5). Clusters are sorted by mean z.
 5. `user_cluster_summary` counts the selected creator's posts per cluster. It is built from every embedded post in the niche, so it includes posts that are not valid rows and clusters that were dropped from `clusters` for being small.
 
 Clusters are not named by a model. The "dominant" labels are the most common values among members, so a cluster's description can be a weak summary if members are mixed. Cluster IDs are only meaningful within one response and one niche.

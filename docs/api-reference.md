@@ -157,7 +157,7 @@ Returns all insight sections in one response. Field meanings and thresholds are 
 }
 ```
 
-`trend.direction` is `improving`, `declining`, `stable` or `insufficient_data`. When `topic_clusters.available` is false, `reason_unavailable` explains why.
+`trend.direction` is `improving`, `declining`, `stable` or `insufficient_data`. The peer counts cover only platform and format pairs with valid creator history. When `topic_clusters.available` is false, `reason_unavailable` explains why.
 
 | Status | When |
 | --- | --- |

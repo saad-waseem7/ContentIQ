@@ -146,3 +146,11 @@ def test_niche_top_patterns_requires_higher_min_n_than_personal():
     df = pd.DataFrame(rows)
     result = svc.niche_top_patterns(df)
     assert result == []
+
+def test_unrelated_platforms_cannot_supply_the_peer_threshold():
+    user, niche = _niche_frames(0.1, 0.05)
+    niche.loc[~niche.user_id.isin(["u1", "other0"]), "platform"] = "linkedin"
+    comparison = svc.niche_comparison(user, niche, "u1")
+    assert comparison["sufficient_data"] is False
+    assert comparison["niche_other_users_n"] == 1
+    assert comparison["niche_total_posts_n"] == 5
