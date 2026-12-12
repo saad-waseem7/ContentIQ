@@ -21,10 +21,11 @@ export default function RecommendPage() {
   // started for the previous user must not touch it when they finish.
   const selection = useRef(0);
   useEffect(() => {
-    selection.current += 1;
     setLoading(false);
     setFeedbackPending(false);
     setError(null);
+    // Invalidate in-flight generation on user changes and when leaving the page.
+    return () => { selection.current += 1; };
   }, [userId]);
 
   function handleGenerate() {
@@ -54,7 +55,8 @@ export default function RecommendPage() {
     setError(null);
     submitFeedback(activeRecommendation.id, status)
       .then((rec) => {
-        if (stillSelected()) updateActiveRecommendationStatus(rec);
+        // The provider checks the card ID, even if the user navigated away.
+        updateActiveRecommendationStatus(rec);
       })
       .catch((e) => {
         if (stillSelected()) setError(e instanceof ApiError ? messageForStatus(e.status, e.message) : "Couldn't reach the server.");

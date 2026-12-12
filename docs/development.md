@@ -42,7 +42,7 @@ All pages are client components under one root layout that wraps the app in thre
 | Provider | State | Notes |
 | --- | --- | --- |
 | `UserContext` | The selected creator ID, a plain string | Initial value is `NEXT_PUBLIC_DEFAULT_USER_ID` or empty. Not persisted: a page reload loses it. |
-| `RecommendationContext` | The recommendation currently shown on the Daily Recommendation page, and which user owns it | Cleared when the selected user changes. Late responses for a previously selected user are discarded. |
+| `RecommendationContext` | The recommendation currently shown on the Daily Recommendation page, and which user owns it | Cleared when the selected user changes. A completed card persists across navigation. Generation replies from a previous page or creator cannot replace it. Feedback applies only to the matching card ID. |
 | `ThemeContext` | Light or dark | Stored in `localStorage` under `contentiq-theme`. |
 
 The "Viewing user" box updates the selected ID on every keystroke, and each page fetches for the new value. Typing an ID character by character therefore sends a request per keystroke and mostly produces 404s. Paste the whole ID.
@@ -78,7 +78,7 @@ There is no repository-wide lint or format check and no Python type checker. The
 | Suite | Command (host) | Count | Where |
 | --- | --- | --- | --- |
 | Backend, pytest | `docker compose exec api pytest -q` | 193 tests | `backend/tests/` |
-| Frontend, Vitest and React Testing Library | `docker compose exec frontend npm test` | 67 tests in 12 files | `__tests__/` folders under `frontend/` |
+| Frontend, Vitest and React Testing Library | `docker compose exec frontend npm test` | 68 tests in 12 files | `__tests__/` folders under `frontend/` |
 
 See the [review report](review-report.md) for the current runs. The original handover recorded the following results.
 

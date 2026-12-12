@@ -1,5 +1,5 @@
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { act, render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { it, expect, vi, beforeEach } from "vitest";
 import RecommendPage from "../page";
 import { UserProvider } from "@/lib/UserContext";
 import { RecommendationProvider } from "@/lib/RecommendationContext";
@@ -102,14 +102,40 @@ it("Clear removes the recommendation from the page without any additional API ca
   expect((global.fetch as any).mock.calls.length).toBe(1);
 });
 
-it("recommendation persists after simulated navigation away and back (same provider tree)", async () => {
-  (global.fetch as any).mockResolvedValueOnce(mockRecommendationResponse("proposed"));
-  const { unmount } = renderPage();
-  fireEvent.click(screen.getByRole("button", { name: /generate recommendation/i }));
-  await waitFor(() => expect(screen.getByText(/Test idea text/i)).toBeInTheDocument());
+function route(showPage: boolean) {
+  return (
+    <UserProvider initialUserId={TEST_USER_ID}>
+      <RecommendationProvider>{showPage ? <RecommendPage /> : null}</RecommendationProvider>
+    </UserProvider>
+  );
+}
 
-  // This unmounts the whole test root, including the provider; it does not test route-level persistence.
-  unmount();
+it("keeps a completed recommendation across navigation under the same providers", async () => {
+  (global.fetch as any).mockResolvedValueOnce(mockRecommendationResponse());
+  const { rerender } = render(route(true));
+  fireEvent.click(screen.getByRole("button", { name: /generate recommendation/i }));
+  await screen.findByText(/Test idea text/i);
+  rerender(route(false));
+  expect(screen.queryByText(/Test idea text/i)).not.toBeInTheDocument();
+  rerender(route(true));
+  expect(screen.getByText(/Test idea text/i)).toBeInTheDocument();
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+it("does not let a pending request from a previous page replace a newer card", async () => {
+  let finish!: (value: Response) => void;
+  vi.mocked(fetch).mockReturnValueOnce(new Promise<Response>(resolve => { finish = resolve; }));
+  (global.fetch as any).mockResolvedValueOnce(mockRecommendationResponse());
+  const { rerender } = render(route(true));
+  fireEvent.click(screen.getByRole("button", { name: /generate recommendation/i }));
+  rerender(route(false));
+  rerender(route(true));
+  fireEvent.click(screen.getByRole("button", { name: /generate recommendation/i }));
+  await screen.findByText(/Test idea text/i);
+  const old = await mockRecommendationResponse().json();
+  await act(async () => finish(new Response(JSON.stringify({ ...old, id: "old", idea_text: "Old result" }))));
+  expect(screen.queryByText("Old result")).not.toBeInTheDocument();
+  expect(screen.getByText(/Test idea text/i)).toBeInTheDocument();
 });
 
 it("shows a recommendation card skeleton while generating, then the real card", async () => {

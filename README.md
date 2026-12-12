@@ -146,7 +146,7 @@ GEMINI_MODEL=a_model_name_your_key_can_use
 
 ```bash
 docker compose exec api pytest -q            # backend, 193 tests
-docker compose exec frontend npm test        # frontend, 67 tests
+docker compose exec frontend npm test        # frontend, 68 tests
 ```
 
 The backend suite creates, migrates and drops a unique test schema in the database selected by `DATABASE_URL`. Use a disposable database with pgvector installed in public. It also loads the real embedding model. Read [docs/development.md](docs/development.md#testing) before running it against data you care about.
