@@ -146,7 +146,7 @@ The test-set positive rate is 24.2%, so a model with no skill would score a PR-A
 
 - ROC-AUC 0.75 means the classifier ranks a random over-performer above a random non-over-performer 75% of the time. The baseline sits at chance.
 - The classifier meets its 0.70 target. The regressor does not meet its 0.40 target and is not used for serving. The project attributes the gap to the synthetic label being mostly noise by design. Five tuning attempts and a PCA experiment did not close it, and the PCA run lowered both headline metrics (recorded in the project's earlier notes, not rerun for this handover).
-- The data is synthetic with a deliberately planted 5x signal, an hour-of-day effect and templated text. Strong recovery of that signal shows the pipeline works and has no leakage. It says little about accuracy on real creators.
+- The data is synthetic with a deliberately planted 5x signal, an hour-of-day effect and templated text. Recovering that signal cannot establish the absence of leakage or predict performance on real creators. See the [review report](review-report.md) for the capture-aware run.
 - `predicted_score` is the classifier's raw probability. Nothing in the code calibrates it, so 0.8 should be read as "ranks high", not as an 80% chance.
 
 ## Embeddings

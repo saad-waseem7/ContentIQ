@@ -1,6 +1,6 @@
 # Limitations, security considerations and deferred work
 
-This is the honest list. Items were found by reading the code and, where noted, by running it during the handover review. Read it before you reuse any part of the project. A short list of defects that were fixed during the handover is under [Fixed during the handover](#fixed-during-the-handover); everything else below is still open.
+The [review report](review-report.md) records the latest fixes, remaining risks and verification results. The original handover findings are retained for context.
 
 How to read the labels: **verified** means observed in the code or reproduced by running it. **Not verified** means stated from reading code or from the project owner and not exercised.
 
@@ -15,20 +15,20 @@ How to read the labels: **verified** means observed in the code or reproduced by
 
 ## Security considerations
 
-The project has no security model beyond input validation. Do not expose it to an untrusted network as it stands.
+Compose publishes services on IPv4 loopback. The API checks hosts, browser write origins and request sizes. Access still depends on a trusted local machine. Do not expose the stack to an untrusted network.
 
 | Issue | Detail |
 | --- | --- |
 | No authentication or authorization | Every endpoint is open. Anyone who can reach the API can read any creator's leaderboard, insights and recommendations by guessing or enumerating IDs, change a recommendation's status by ID, and call `/ingest`. |
 | Unauthenticated writes | `POST /ingest` creates users, channels, content and metrics for anyone. Bulk posting can fill the database. |
 | Cost abuse | `POST /recommend` makes up to 6 Gemini calls per request with a three-request rolling minute limit per process. A sustained loop or multiple workers can still consume the daily budget. |
-| Prompt injection surface | `niche`, and topic tags that reach the prompt come from ingested data. Attacker-controlled text can try to steer the model. Output is validated against closed lists and a numeric grounding check, which limits the damage, but the caption and rationale text are free-form and shown to users. |
+| Prompt injection surface | `niche` and topic tags that reach the prompt come from ingested data. Attacker-controlled text can try to steer the model. Output is validated against closed lists and a numeric grounding check, which limits the damage, but the caption and rationale text are free-form and shown to users. |
 | Default credentials and exposed port | `.env.example` is meant to be edited, but the database port is published on IPv4 loopback, so other local processes can connect. |
 | CORS | Allows `http://localhost:3000` only, hard-coded in `app/main.py`. Deploying anywhere else requires a code change. |
 | Development servers | Compose runs `uvicorn --reload` and `next dev`. They are not hardened, and `./backend` and `./frontend` are bind-mounted into the containers. |
 | Secrets in images | `backend/.dockerignore` and `frontend/.dockerignore` keep local `.env` files and virtual environments out of image builds. Compose still injects the root `.env` at runtime, so never push or share a container filesystem or volume that holds real keys. |
 | No TLS or custom security headers | Not configured. |
-| Per-process caches and a shared model | Safe with the single-process compose setup. Multi-worker behavior and heavy concurrent use were not tested. |
+| Per-process caches and a shared model | Caches and quota counters are process-local. Replacing embeddings in place without changing their count or feature inputs can leave old clusters cached. Multi-worker behavior and sustained load were not tested. |
 
 Before sharing a ZIP or a repository, check that `.env`, `backend/.env` and `frontend/.env.local` are not included. The ZIP supplied for this handover contained real `.env` files. They were not read or copied into the documentation, but if the project has been shared in that form, rotate any key that was in them.
 
@@ -87,7 +87,7 @@ All **verified** by code reading unless stated.
 
 ### Testing and repository hygiene
 
-- **No linter, formatter, type checker or pre-commit hooks.**
+- **No repository-wide lint, format, Python typing or pre-commit checks.** Next.js type-checks the frontend during builds.
 - **Local clutter.** Archives of this repository can contain `backend/.venv`, `frontend/node_modules`, `.next`, `.pytest_cache` and `backend/data`. All are gitignored or regenerable. Do not package them.
 
 ### Real-data caveats
@@ -101,7 +101,7 @@ These do not affect the synthetic demo. They matter if real creator data is load
 
 ### LLM provider
 
-- **Gemini model name is not verifiable here.** The default `GEMINI_MODEL` is `gemini-3.6-flash`. Whether your key can call that name was not checked, because the review environment had no outbound access to Google. The owner ran the live Gemini path once manually. Set `GEMINI_MODEL` explicitly.
+- **Gemini model name is not verifiable here.** The default `GEMINI_MODEL` is `gemini-3.6-flash`. Whether your key can call that name was not checked, because this review did not use credentials. The owner ran the live Gemini path once manually. Set `GEMINI_MODEL` explicitly.
 - **Free-tier quota is small** (about 20 requests a day was observed by the maintainers). Not verified against current Google terms.
 - **Stall bound.** Per call timeout and disabled SDK retries bound a stalled provider to about two timeouts per request. This was tested with a fake model and the error path, not with a real stalled connection.
 
@@ -123,7 +123,9 @@ Items in the original product requirements document, or implied by the code, tha
 | Pagination | Not built |
 | Support for niches outside the five synthetic ones in the model | Not built |
 
-## What was not verified for this documentation
+## Original handover verification
+
+These results predate the [security and quality review](review-report.md).
 
 - Docker Compose was not run. The commands in the README follow `docker-compose.yml`, the Dockerfiles and the scripts. They were checked by reading and not executed in containers.
 - The 125-user dataset was not regenerated. Model metrics in [ml-pipeline.md](ml-pipeline.md) were reproduced by running the training code on the supplied `features.parquet`.

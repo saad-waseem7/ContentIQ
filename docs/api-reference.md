@@ -7,7 +7,7 @@ The API is a FastAPI application (`backend/app/main.py`). It listens on port 800
 - **No authentication.** Every `user_id` and recommendation ID is caller-supplied and nothing checks who is asking. See [limitations.md](limitations.md#security-considerations).
 - **Host header.** The local API accepts `localhost`, `127.0.0.1`, `api`, `contentiq_api` and the test client name `testserver`. Other hostnames return plain text HTTP 400.
 - **CORS.** Only the origin `http://localhost:3000` is allowed, for `GET` and `POST`, with the `Content-Type` header. The list is hard-coded in `main.py`. POSTs with a browser Origin outside the local UI and API origins return 403. Clients without an Origin retain access.
-- **IDs.** Creator IDs and recommendation IDs are UUID strings, and uppercase UUIDs also match feature rows. A malformed ID is treated as "not found" and returns 404, not 422.
+- **IDs.** Creator IDs and recommendation IDs are UUID strings, and uppercase UUIDs also match feature rows. Query and path IDs longer than 64 characters return 422. Shorter malformed lookup IDs normally return 404. Invalid UUIDs in ingest bodies return 422.
 - **Errors come in two shapes.**
   - Application errors: `{"detail": "message"}`.
   - Request validation errors (HTTP 422): `{"detail": [{"type": "...", "loc": ["body", "platform"], "msg": "..."}]}`.
@@ -123,7 +123,7 @@ Returns the creator's posts ranked by `performance_z`, highest first. Only posts
 | Status | When |
 | --- | --- |
 | 404 | The user is not in the feature table |
-| 422 | `user_id` missing |
+| 422 | `user_id` missing or longer than 64 characters |
 | 503 | `features.parquet` is missing or unreadable (checked before the user lookup) |
 
 ## GET /insights
@@ -163,7 +163,7 @@ Returns all insight sections in one response. Field meanings and thresholds are 
 | Status | When |
 | --- | --- |
 | 404 | The user is not in the feature table |
-| 422 | `user_id` missing |
+| 422 | `user_id` missing or longer than 64 characters |
 | 503 | `features.parquet` is missing or unreadable |
 
 ## POST /recommend
@@ -265,7 +265,7 @@ Response, 200:
 | Status | When |
 | --- | --- |
 | 404 | The user is not in the feature table, has no winning posts, or the ID is malformed |
-| 422 | Invalid enum value, blank caption or topic, oversized field, missing `user_id` |
+| 422 | Invalid enum value, blank caption or topic, oversized field, missing or oversized `user_id` |
 | 503 | `features.parquet` or the model file is missing |
 
 Unlike `/recommend`, this endpoint does not check that the user exists in PostgreSQL. The feature table alone is enough.

@@ -6,7 +6,7 @@ Both read `backend/data/features.parquet`, so they show the data as of the last 
 
 ## Shared definitions
 
-These come from the feature table. The derivation, including the leakage safeguards, is in [ml-pipeline.md](ml-pipeline.md).
+These come from the feature table. The derivation is in [ml-pipeline.md](ml-pipeline.md). In every baseline and history threshold below, an earlier post counts only if it was published strictly earlier and its latest metric snapshot was captured by the target posting time.
 
 | Term | Meaning |
 | --- | --- |

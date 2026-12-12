@@ -50,6 +50,8 @@ The API serves reads from precomputed files in `backend/data/`, not from live qu
 
 ## Setup
 
+For an existing installation, follow the [tracking upgrade instructions](docs/setup.md#upgrading-tracking) first. Rebuild features and retrain after upgrading. Serving now requires a native LightGBM `classifier.txt`. See the [security and quality review](docs/review-report.md) for compatibility changes and test results.
+
 Commands are marked **host** (your shell, repository root) or **api container** (run through `docker compose exec`).
 
 **1. Create the environment file (host).**
@@ -135,8 +137,8 @@ GEMINI_MODEL=a_model_name_your_key_can_use
 ## Tests
 
 ```bash
-docker compose exec api pytest -q            # backend, 164 tests
-docker compose exec frontend npm test        # frontend, 62 tests
+docker compose exec api pytest -q            # backend, 193 tests
+docker compose exec frontend npm test        # frontend, 66 tests
 ```
 
 The backend suite creates, migrates and drops a unique test schema in the database selected by `DATABASE_URL`. Use a disposable database with pgvector installed in public. It also loads the real embedding model. Read [docs/development.md](docs/development.md#testing) before running it against data you care about.

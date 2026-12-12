@@ -74,11 +74,13 @@ After upgrading, run `build_features.py` and `train_model.py` again. The API rea
 | Ingested new creators | Same as above. New creators get a 404 from the leaderboard until `build_features.py` has run. |
 | Changed feature code or `ml/config.py` | `build_features.py` if the feature table changed, then `train_model.py`. |
 | Changed only `LLM_*` settings | Recreate the API container. |
-| Retrained the model | Nothing. The API notices the new file by its modification time on the next request. |
+| Retrained the model | Nothing. The API checks the file inode, size and nanosecond modification time on the next request. |
 
 ## Upgrading tracking
 
 Compose now uses MLflow 3.18.1 with proxied artifacts and an explicit host list. For existing 2.x tracking volumes, stop the tracking server, back up the volume, then run `docker compose run --build --rm mlflow mlflow db upgrade sqlite:////mlflow/mlflow.db` before starting the new server. Existing experiments retain their artifact locations. Training now uses the fresh `contentiq-capture-aware-v1` experiment for the revised feature rules and proxied artifacts. See the [MLflow upgrade guide](https://mlflow.org/docs/latest/self-hosting/architecture/backend-store/).
+
+Rebuild the API and frontend images as well. To replace stale frontend dependencies from a previous image use `docker compose up -d --build --renew-anon-volumes frontend`. Run the embedding, feature and training steps above to replace the old serving files. Use Node 22.12 or newer for local frontend work.
 
 ## Resetting state
 

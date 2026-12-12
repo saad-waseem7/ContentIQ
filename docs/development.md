@@ -69,7 +69,7 @@ The "Viewing user" box updates the selected ID on every keystroke, and each page
 | Change the database schema | Edit `app/models.py`, then `docker compose exec api alembic revision --autogenerate -m "message"`, review the generated file by hand, and `alembic upgrade head`. Autogenerate does not capture CHECK constraint changes reliably, so verify them. |
 | Add an endpoint | A router under `app/routers/`, registered in `app/main.py`, a schema in `app/schemas.py`, a test, and an entry in [api-reference.md](api-reference.md). |
 
-There is no linter, formatter or type checker configured for either side. Frontend TypeScript is type-checked as part of `npm run build`.
+There is no repository-wide lint or format check and no Python type checker. The frontend runs TypeScript checks in `npm run build` or separately with `npx tsc --noEmit`.
 
 ## Testing
 
@@ -77,10 +77,10 @@ There is no linter, formatter or type checker configured for either side. Fronte
 
 | Suite | Command (host) | Count | Where |
 | --- | --- | --- | --- |
-| Backend, pytest | `docker compose exec api pytest -q` | 164 tests | `backend/tests/` |
-| Frontend, Vitest and React Testing Library | `docker compose exec frontend npm test` | 62 tests in 12 files | `__tests__/` folders under `frontend/` |
+| Backend, pytest | `docker compose exec api pytest -q` | 193 tests | `backend/tests/` |
+| Frontend, Vitest and React Testing Library | `docker compose exec frontend npm test` | 66 tests in 12 files | `__tests__/` folders under `frontend/` |
 
-Counts come from collecting the suites in the handover review. How they ran:
+See the [review report](review-report.md) for the current runs. The original handover recorded the following results.
 
 - **Frontend:** all 62 passed in a scratch environment.
 - **Backend:** 164 passed, eight consecutive runs, in a scratch environment with real PostgreSQL 16 with pgvector and a stubbed embedding model (the real model was not downloaded there). Dependency versions in that environment were newer than the pins in `requirements.txt` (for example FastAPI and pandas). The one flaky test found during the handover review was a defect in the test, not the product: its fake LLM assigned captions by call arrival order across parallel threads. It now keys each caption on the strategy directive in the prompt and passed 25 repeated runs. The project owner reported 156 passing under Docker before the handover changes. The Docker run was not repeated.
@@ -108,7 +108,7 @@ Frontend tests cover the four pages, the user selector and user switching, the r
 
 - **Use a disposable database with pgvector installed in public.** The suite creates a unique schema, runs all Alembic migrations in it and drops it on exit. The test role needs CREATE on the database. Killing pytest can leave an isolated schema behind.
 - **It loads the real embedding model** in some tests, so the first run needs the model file (baked into the Docker image).
-- **It needs the migrations applied** to the target database.
+- **The suite runs migrations itself.** Migrating the disposable database once beforehand also installs the vector extension in public.
 
 The safest pattern is still a throwaway database on the same server. Create it, point `DATABASE_URL` at it for one command, migrate and test:
 
@@ -118,7 +118,7 @@ docker compose exec api sh -c 'export DATABASE_URL="postgresql://$POSTGRES_USER:
 docker compose exec db psql -U contentiq -d contentiq -c "DROP DATABASE contentiq_test"
 ```
 
-Replace `contentiq` with your `POSTGRES_USER` and `POSTGRES_DB` if you changed them. The mechanics (a second database, an overridden `DATABASE_URL`, migrate, then pytest) were verified outside Docker. This exact command sequence was not run inside the containers. `CREATE EXTENSION vector` runs inside the first migration, so the user needs permission to create it, which the default compose user has as the database owner and superuser.
+Replace `contentiq` with your `POSTGRES_USER` and `POSTGRES_DB` if you changed them. The review used an isolated PostgreSQL container and separate API containers on a private network. This exact command sequence was not run inside the containers. `CREATE EXTENSION vector` runs inside the first migration, so the user needs permission to create it, which the default compose user has as the database owner and superuser.
 
 Run one file or one test:
 
@@ -137,7 +137,7 @@ cd frontend && npm test
 
 `.github/workflows/ci.yaml` runs on pushes and pull requests to `main`, in two independent jobs.
 
-- **test (backend):** Python 3.11, a `pgvector/pgvector:pg16` service with throwaway credentials, installs both requirements files, enables the extension, runs `alembic upgrade head` and then `pytest -v` from `backend/`. The job sets a dummy `MLFLOW_TRACKING_URI` and no LLM variables, so the mock client is used. This runs against a fresh database each time, so the test-data accumulation described above does not occur in CI.
+- **test (backend):** Python 3.11, a `pgvector/pgvector:pg16` service with throwaway credentials, installs both requirements files, enables the extension, runs `alembic upgrade head` and then `pytest -v` from `backend/`. The job sets a dummy `MLFLOW_TRACKING_URI` and no LLM variables, so the mock client is used.
 - **frontend:** Node 22, `npm ci`, `npm test`, `npm run build`. Inter is installed with npm.
 
 CI does not run linters, security scans, the batch scripts or Docker builds. Whether the workflow currently passes on GitHub was not checked.
