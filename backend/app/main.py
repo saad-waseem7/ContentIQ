@@ -78,7 +78,7 @@ app.add_middleware(
 # Reject foreign Host headers even when a browser resolves a domain to loopback.
 app.add_middleware(
     TrustedHostMiddleware,
-    allowed_hosts=["localhost", "127.0.0.1", "api", "contentiq_api", "testserver"],
+    allowed_hosts=["localhost", "127.0.0.1", "api", "contentiq_api"],
     www_redirect=False,
 )
 

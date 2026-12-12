@@ -3,10 +3,10 @@ from pathlib import Path
 
 sys.path.append(str(Path(__file__).resolve().parents[1]))
 
-from fastapi.testclient import TestClient
+from .client import api_client
 from app.main import app
 
-client = TestClient(app)
+client = api_client()
 
 
 def test_health_returns_ok():
@@ -35,6 +35,7 @@ def test_health_returns_503_when_database_is_unreachable():
 
 
 def test_host_header_is_limited_to_local_and_compose_names():
-    assert client.get("/health", headers={"Host": "foreign.example:8000"}).status_code == 400
+    for host in ("foreign.example:8000", "testserver"):
+        assert client.get("/health", headers={"Host": host}).status_code == 400
     for host in ("localhost", "127.0.0.1", "api", "contentiq_api"):
         assert client.get("/health", headers={"Host": f"{host}:8000"}).status_code == 200

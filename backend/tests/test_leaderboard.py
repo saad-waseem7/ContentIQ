@@ -9,10 +9,9 @@ from datetime import datetime, timezone
 import pandas as pd
 import pytest
 import os
-from fastapi.testclient import TestClient
+from .client import api_client
 
 from app import leaderboard_service
-from app.main import app
 
 
 def _make_row(user_id, content_id, performance_z, has_history=True, niche="fitness", label=None):
@@ -122,7 +121,7 @@ def test_endpoint_returns_expected_shape(tmp_path, monkeypatch):
     path = _write_parquet(tmp_path, rows)
     monkeypatch.setattr(leaderboard_service, "FEATURES_PATH", path)
 
-    client = TestClient(app)
+    client = api_client()
     resp = client.get(f"/content?user_id={user_id.upper()}")
 
     assert resp.status_code == 200
@@ -136,7 +135,7 @@ def test_endpoint_404_on_unknown_user(tmp_path, monkeypatch):
     path = _write_parquet(tmp_path, rows)
     monkeypatch.setattr(leaderboard_service, "FEATURES_PATH", path)
 
-    client = TestClient(app)
+    client = api_client()
     resp = client.get(f"/content?user_id={uuid.uuid4()}")
     assert resp.status_code == 404
 
@@ -144,7 +143,7 @@ def test_endpoint_404_on_unknown_user(tmp_path, monkeypatch):
 def test_endpoint_503_when_feature_file_missing(tmp_path, monkeypatch):
     monkeypatch.setattr(leaderboard_service, "FEATURES_PATH", tmp_path / "nope.parquet")
 
-    client = TestClient(app)
+    client = api_client()
     resp = client.get(f"/content?user_id={uuid.uuid4()}")
     assert resp.status_code == 503
 
@@ -199,6 +198,6 @@ def test_unreadable_table_is_unavailable_without_exposing_path(tmp_path, monkeyp
     path = tmp_path / "features.parquet"
     path.write_bytes(b"invalid data")
     monkeypatch.setattr(leaderboard_service, "FEATURES_PATH", path)
-    response = TestClient(app).get("/content?user_id=user")
+    response = api_client().get("/content?user_id=user")
     assert response.status_code == 503
     assert str(path) not in response.text

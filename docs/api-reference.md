@@ -5,7 +5,7 @@ The API is a FastAPI application (`backend/app/main.py`). It listens on port 800
 ## Conventions
 
 - **No authentication.** Every `user_id` and recommendation ID is caller-supplied and nothing checks who is asking. See [limitations.md](limitations.md#security-considerations).
-- **Host header.** The local API accepts `localhost`, `127.0.0.1`, `api`, `contentiq_api` and the test client name `testserver`. Other hostnames return plain text HTTP 400.
+- **Host header.** The local API accepts `localhost`, `127.0.0.1`, `api` and `contentiq_api`. Other hostnames return plain text HTTP 400.
 - **CORS.** Only the origin `http://localhost:3000` is allowed, for `GET` and `POST`, with the `Content-Type` header. The list is hard-coded in `main.py`. POSTs with a browser Origin outside the local UI and API origins return 403. Clients without an Origin retain access.
 - **IDs.** Creator IDs and recommendation IDs are UUID strings, and uppercase UUIDs also match feature rows. Query and path IDs longer than 64 characters return 422. Shorter malformed lookup IDs normally return 404. Invalid UUIDs in ingest bodies return 422.
 - **Errors come in two shapes.**

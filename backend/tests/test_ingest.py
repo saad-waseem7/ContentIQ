@@ -4,10 +4,9 @@ from pathlib import Path
 
 sys.path.append(str(Path(__file__).resolve().parents[1]))
 
-from fastapi.testclient import TestClient
-from app.main import app
+from .client import api_client
 
-client = TestClient(app)
+client = api_client()
 
 
 def test_ingest_full_flow_user_channel_content():
