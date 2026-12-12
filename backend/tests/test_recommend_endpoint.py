@@ -230,13 +230,6 @@ def test_404_without_calling_llm_when_user_missing_from_db(tmp_path, monkeypatch
     assert llm.calls == 0
 
 
-def test_feedback_updates_status(tmp_path, monkeypatch):
-    client = TestClient(app)
-    fake_id = str(uuid.uuid4())
-    resp = client.post(f"/recommendations/{fake_id}/feedback", json={"status": "actioned"})
-    assert resp.status_code == 404
-
-
 def test_feedback_rejects_invalid_status():
     client = TestClient(app)
     resp = client.post(f"/recommendations/{uuid.uuid4()}/feedback", json={"status": "not_a_real_status"})

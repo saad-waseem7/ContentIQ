@@ -99,3 +99,15 @@ def test_no_cross_user_data_leakage():
     body = resp.json()
     assert body["count"] == 1
     assert body["recommendations"][0]["idea_text"] == "user a idea"
+
+def test_feedback_updates_status_and_history_in_both_directions():
+    with SessionLocal() as db:
+        uid = _create_user(db)
+        rid = _create_recommendation(db, uid, datetime.now(timezone.utc))
+    client = TestClient(app)
+    for status in ("actioned", "dismissed"):
+        response = client.post(f"/recommendations/{rid}/feedback", json={"status": status})
+        assert response.status_code == 200
+        assert response.json()["status"] == status
+        history = client.get("/recommendations", params={"user_id": str(uid)})
+        assert history.json()["recommendations"][0] == response.json()
