@@ -1,10 +1,54 @@
 # ContentIQ security and quality review
 
-Reviewed on 12 December 2026 on `review/hardening`, starting at `69f37d2`. The changes target a local synthetic demo. The latest suites passed with 193 backend tests and 68 frontend tests. Final package audits reported zero known vulnerabilities. **Keep the stack on a trusted machine.** Anyone with direct API access can still act on any creator. Before upgrading, [back up and migrate the MLflow store](setup.md#upgrading-tracking), rebuild images, rebuild features and retrain. The old pickle classifier is ignored.
+Reviewed on 12 December 2026 on `review/hardening`, starting at `69f37d2`. The changes target a local synthetic demo. The latest suites passed with 195 backend tests and 68 frontend tests. Final package audits reported zero known vulnerabilities. **Keep the stack on a trusted machine.** Anyone with direct API access can still act on any creator. Before upgrading, [back up and migrate the MLflow store](setup.md#upgrading-tracking), rebuild images, rebuild features and retrain. The old pickle classifier is ignored.
+
+## Live Gemini verification
+
+On 12 December 2026, one submission from Chrome completed the full recommendation flow with the real Gemini client on `5fb47c6`. I used a disposable Compose database and synthetic creator history. The app loaded its configuration through the Compose environment file and the normal backend settings loader. A first attempt with only the root file mounted as the backend settings file reached the missing-key check before any provider call. The normal two-source configuration worked. The API used a disposable database override and `LLM_PROVIDER=gemini`. I did not inspect credentials, print configuration values or record prompts or generated text.
+
+| Check | Result |
+| --- | --- |
+| Preparation | Ten synthetic creators, 800 posts, 2,400 snapshots, 21 baselines, 800 real MiniLM embeddings and 719 labeled rows. Training produced a native classifier. This small fixture scored 0.6266 ROC-AUC and 0.3761 Spearman and missed the all-niche SHAP check. It was used for integration testing only. |
+| Browser and provider | A creator with an empty recommendation history loaded the leaderboard. One click on Generate Recommendation produced three live Gemini calls and three nonempty, validated candidates with no retries. The request returned HTTP 201. |
+| Ranking and persistence | LightGBM scored the candidates 0.015520, **0.375495** and 0.013974. The second candidate won. The stored score matched the maximum and exactly one new record appeared with status `proposed`. These scores are ranking signals, not calibrated probabilities. |
+| Feedback | Chrome displayed the recommendation, score and rationale. Mark Actioned returned 200. The same ID, text, score and updated status appeared in history. The actioned card persisted across navigation. |
+| Restart | PostgreSQL held one actioned record with nonempty idea, rationale and posting window. After stopping the live instance and restarting the API with the mock provider, the record remained actioned. Switching it to dismissed and back to actioned persisted in history without another Gemini call. |
+
+### Findings and regression checks
+
+- **Medium** in [gemini_client.py](../backend/llm/gemini_client.py). HTTP failures already had a generic 502, but the internal error and its formatted traceback could include raw provider metadata. The client now includes only the SDK error class in its message and suppresses automatic exception chaining. A fake SDK failure with a sentinel verified the redaction in `test_provider_error_does_not_expose_sdk_details`. No credential disclosure was observed during the live run.
+- **Low** in the same client. The missing-key message pointed only to the backend file. It now identifies the root Compose file, container recreation and the native backend file. `test_missing_key_explains_both_configuration_locations` checks both setup paths.
+
+Both new tests failed before the fixes. The baseline was 193 backend and 68 frontend tests. After the fixes, 195 backend and 68 frontend tests passed. No successful generation logic, route contract, schema, default or dependency changed. The two error paths were tested with controlled failures. I did not repeat the live request after the error-only changes or test live quota exhaustion, billing, provider outages or other models.
+
+### Live check commands
+
+The temporary harness ran in a clean mirror of tracked files. The live Compose override supplied the normal root environment file, a disposable database configuration taking precedence, a read-only backend settings mount and a temporary observer directory. The observer delegated to the actual Gemini client and ranking function, counting calls and checking scores without substituting responses. The Chrome harness used the real UI and HTTP endpoints. These harnesses stayed outside Git. The commands below use the temporary directory variable `D` and omit log redirections.
+
+```bash
+docker compose up --build -d
+docker compose exec -T api alembic upgrade head
+docker compose cp ./synthetic_data api:/tmp/synthetic_data
+docker compose exec -T -w /tmp/synthetic_data api python -c 'import generator as g; g.cfg.USERS_PER_NICHE=2; g.cfg.MIN_POSTS_PER_USER=g.cfg.MAX_POSTS_PER_USER=80; g.cfg.API_BASE_URL="http://127.0.0.1:8000"; g.run()'
+for step in compute_baselines generate_embeddings build_features train_model; do
+  docker compose exec -T -e HF_HUB_OFFLINE=1 -e OMP_NUM_THREADS=1 -e OPENBLAS_NUM_THREADS=1 api python scripts/$step.py
+done
+docker compose stop api
+docker compose -f docker-compose.yml -f "$D/normal.yml" run -T --rm --no-deps --name "$COMPOSE_PROJECT_NAME-live" -p 127.0.0.1:8000:8000 \
+  -e LLM_PROVIDER=gemini -e OMP_NUM_THREADS=1 -e OPENBLAS_NUM_THREADS=1 -e HF_HUB_OFFLINE=1 api \
+  sh -c 'exec python -c "exec(open(\"/probe/observe.py\").read())" >/dev/null 2>&1'
+# In a second shell
+node "$D/live.mjs"
+docker compose exec -T db psql -U contentiq -d contentiq -Atc "SELECT status, count(*), round(max(predicted_score)::numeric,6), bool_and(length(rationale)>0 AND length(idea_text)>0 AND length(best_time)>0) FROM recommendations GROUP BY status"
+docker stop -t 8 "$COMPOSE_PROJECT_NAME-live"
+docker compose start api
+docker compose exec -T -e OMP_NUM_THREADS=1 -e OPENBLAS_NUM_THREADS=1 -e HF_HUB_OFFLINE=1 api pytest -q
+docker compose exec -T frontend npm test
+```
 
 ## Follow-up on the review branch
 
-The follow-up started at `309d35d`. The original review results below remain as historical measurements. The latest run passed **193 backend tests and 68 frontend tests**. TypeScript, the production build and npm audit also passed. No new dependencies, application schema changes or migrations were required.
+The follow-up started at `309d35d`. The original review results below remain as historical measurements. That run passed **193 backend tests and 68 frontend tests**. TypeScript, the production build and npm audit also passed. No new dependencies, application schema changes or migrations were required.
 
 | Severity | Finding and change | Verification |
 | --- | --- | --- |
@@ -25,7 +69,7 @@ I used a separate project and a clean copy of Git-tracked files with the standar
 5. The README creator query returned ten creators. Direct HTTP checks covered health, Swagger, content, Insights, custom scoring, recommendation creation, dismissal and persisted history. Headless Chrome exercised the real UI and API with mock generation, including score clearing on edit, marking actioned and navigating away and back. Only the browser's 429 case used an intercepted response.
 6. No developer home-directory paths were present in this report or the inspected PR description. Documentation links resolve to repository files. A filename-only check of tracked files and a pattern scan found no private environment files, generated datasets, caches, model binaries or recognizable key formats. This is a limited scan, not a guarantee that every possible secret format is covered.
 
-The test checkpoints were 193 / 66 at baseline, 193 / 67 after the rate message, host and setup updates, and 193 / 68 after the navigation fix. The final run used the Compose services against the throwaway database. Live Gemini, the newly supplied credential, provider-specific quotas, real data and sustained concurrent load were not tested. The local API still has no authentication. The quota remains per process.
+The test checkpoints were 193 / 66 at baseline, 193 / 67 after the rate message, host and setup updates, and 193 / 68 after the navigation fix. The final run used the Compose services against the throwaway database. This earlier run used the mock provider. The [live Gemini check](#live-gemini-verification) followed separately. Real creator data, provider-specific quotas and sustained concurrent load remain untested. The local API still has no authentication. The quota remains per process.
 
 ### Follow-up verification commands
 
@@ -146,7 +190,7 @@ One overlapping run before schema isolation had a fixed-ID collision. After isol
 | Medium | Latest snapshots of different ages, missing engagement treated as zero, and current followers applied historically limit real-data validity. A future historical feed needs as-of follower and metric snapshots. Per-creator splits measure later posts by the same creators, without a single global time cutoff. Scores are uncalibrated and recency changes with wall time. |
 | Low | The three-post Insights and ten-post ranking thresholds, UTC, same-platform account pooling, create-or-return semantics, malformed lookup 404s, no platform-format matrix, unused group baseline table and unserved regressor are retained for compatibility. New platform integrations, scheduled jobs, learning from feedback and real-world model tuning require product or data decisions outside this pass. |
 
-Live Gemini, account-specific model access, billing, quota behavior at Google, real creator outcomes, hosted GitHub Actions, sustained multi-worker load, external deployment and upgrades of existing user volumes were not tested. No original private environment file was used. The MLflow upgrade test used a disposable database.
+The original review did not exercise Gemini or hosted CI. Both were checked in later runs. Billing, quota behavior at Google, real creator outcomes, sustained multi-worker load, external deployment and upgrades of existing user volumes were not tested. No original private environment file was used in the original review. The MLflow upgrade test used a disposable database.
 
 ## Verification commands
 
