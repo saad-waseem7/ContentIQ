@@ -3,11 +3,9 @@ from pathlib import Path
 
 sys.path.append(str(Path(__file__).resolve().parents[1]))
 
-import json as json_module
 import uuid
 from datetime import datetime, timezone
 
-import joblib
 import numpy as np
 import pandas as pd
 import pytest
@@ -26,8 +24,8 @@ VALID_PAYLOAD = {
 }
 
 class _StubClassifierForPredictTest:
-        def predict_proba(self, X):
-            return np.array([[0.3, 0.7]])
+        def predict(self, X):
+            return np.array([0.7])
 
 
 def _make_row(user_id, content_id, performance_z, label, has_history=True, niche="fitness"):
@@ -98,7 +96,7 @@ def test_predict_503_when_model_artifacts_missing(tmp_path, monkeypatch):
     rows = [_make_row(user_id, str(uuid.uuid4()), performance_z=2.0, label=True)]
     path = _write_features(tmp_path, rows)
     monkeypatch.setattr(leaderboard_service, "FEATURES_PATH", path)
-    monkeypatch.setattr(idea_scoring, "MODEL_PATH", tmp_path / "nope.joblib")
+    monkeypatch.setattr(idea_scoring, "MODEL_PATH", tmp_path / "missing.txt")
 
     client = TestClient(app)
     resp = client.post(f"/predict?user_id={user_id}", json=VALID_PAYLOAD)
@@ -115,15 +113,12 @@ def test_predict_returns_score_for_valid_request(tmp_path, monkeypatch):
     rows = [_make_row(user_id, str(uuid.uuid4()), performance_z=2.0, label=True) for _ in range(5)]
     path = _write_features(tmp_path, rows)
     monkeypatch.setattr(leaderboard_service, "FEATURES_PATH", path)
-    joblib.dump(_StubClassifierForPredictTest(), tmp_path / "classifier.joblib")
-
-    (tmp_path / "category_levels.json").write_text(json_module.dumps({
+    snapshot = (_StubClassifierForPredictTest(), {
         "content_type": ["carousel"], "hook_type": ["story"], "platform": ["instagram"],
         "niche": ["fitness"], "duration_bucket": ["not_applicable"], "follower_tier": ["5k_to_50k"],
         "primary_topic_tag": ["transformation"],
-    }))
-    monkeypatch.setattr(idea_scoring, "MODEL_PATH", tmp_path / "classifier.joblib")
-    monkeypatch.setattr(idea_scoring, "CATEGORY_LEVELS_PATH", tmp_path / "category_levels.json")
+    })
+    monkeypatch.setattr(idea_scoring, "load_classifier", lambda: snapshot)
 
     client = TestClient(app)
     resp = client.post(f"/predict?user_id={user_id}", json=VALID_PAYLOAD)
@@ -142,14 +137,12 @@ def _setup_predict_artifacts(tmp_path, monkeypatch) -> str:
 
     rows = [_make_row(user_id, str(uuid.uuid4()), performance_z=2.0, label=True) for _ in range(5)]
     monkeypatch.setattr(leaderboard_service, "FEATURES_PATH", _write_features(tmp_path, rows))
-    joblib.dump(_StubClassifierForPredictTest(), tmp_path / "classifier.joblib")
-    (tmp_path / "category_levels.json").write_text(json_module.dumps({
+    snapshot = (_StubClassifierForPredictTest(), {
         "content_type": ["carousel"], "hook_type": ["story"], "platform": ["instagram"],
         "niche": ["fitness"], "duration_bucket": ["not_applicable"], "follower_tier": ["5k_to_50k"],
         "primary_topic_tag": ["transformation", "quick_recipes"],
-    }))
-    monkeypatch.setattr(idea_scoring, "MODEL_PATH", tmp_path / "classifier.joblib")
-    monkeypatch.setattr(idea_scoring, "CATEGORY_LEVELS_PATH", tmp_path / "category_levels.json")
+    })
+    monkeypatch.setattr(idea_scoring, "load_classifier", lambda: snapshot)
     return user_id
 
 

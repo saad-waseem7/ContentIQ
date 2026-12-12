@@ -1,9 +1,8 @@
-import json
 import threading
 from pathlib import Path
 from typing import Optional
 
-import joblib
+import lightgbm as lgb
 import pandas as pd
 
 import features.config as feat_cfg
@@ -12,62 +11,45 @@ from features.topics import match_topic, normalize_topic
 from ml import config as ml_cfg
 from ml.data_prep import prepare_model_matrix
 
-MODEL_PATH = Path(__file__).resolve().parents[1] / "data" / "classifier.joblib"
-CATEGORY_LEVELS_PATH = Path(__file__).resolve().parents[1] / "data" / "category_levels.json"
+MODEL_PATH = Path(__file__).resolve().parents[1] / "data" / "classifier.txt"
 
 
 class ModelArtifactsNotFoundError(Exception):
-    """Model artifacts are missing; run scripts/train_model.py."""
+    """The serving classifier is absent or incompatible."""
 
 
-# Recommendations score multiple candidates with the same artifacts, so mtime caching
-# avoids deserializing the model for each candidate. Concurrent predictions share the fitted
-# booster; read-only inference is assumed safe but has not been stress-tested under heavy load.
-_classifier_cache: dict[str, tuple[float, object]] = {}
-_category_levels_cache: dict[str, tuple[float, dict]] = {}
+_classifier_cache = {}
 _artifact_cache_lock = threading.Lock()
 
 
 def clear_artifact_cache() -> None:
-    """Clear cached model artifacts between tests."""
     with _artifact_cache_lock:
         _classifier_cache.clear()
-        _category_levels_cache.clear()
 
 
-def load_classifier():
-    if not MODEL_PATH.exists():
-        raise ModelArtifactsNotFoundError(f"Classifier not found at {MODEL_PATH}. Run scripts/train_model.py first.")
+def load_classifier() -> tuple[lgb.Booster, dict]:
+    """Read the booster and its own ordered category levels as one snapshot."""
+    try:
+        with _artifact_cache_lock:
+            stat = MODEL_PATH.stat()
+            version = (stat.st_ino, stat.st_mtime_ns, stat.st_size)
+            cached = _classifier_cache.get(MODEL_PATH)
+            if cached and cached[0] == version:
+                return cached[1]
 
-    key = str(MODEL_PATH.resolve())
-    mtime = MODEL_PATH.stat().st_mtime
-    with _artifact_cache_lock:
-        cached = _classifier_cache.get(key)
-        if cached is not None and cached[0] == mtime:
-            return cached[1]
-
-    model = joblib.load(MODEL_PATH)
-
-    with _artifact_cache_lock:
-        _classifier_cache[key] = (mtime, model)
-    return model
-
-
-def load_category_levels() -> dict:
-    if not CATEGORY_LEVELS_PATH.exists():
-        raise ModelArtifactsNotFoundError(f"Category levels not found at {CATEGORY_LEVELS_PATH}. Run scripts/train_model.py first.")
-
-    key = str(CATEGORY_LEVELS_PATH.resolve())
-    mtime = CATEGORY_LEVELS_PATH.stat().st_mtime
-    with _artifact_cache_lock:
-        cached = _category_levels_cache.get(key)
-        if cached is not None and cached[0] == mtime:
-            return cached[1]
-
-    levels = json.loads(CATEGORY_LEVELS_PATH.read_text())
-    with _artifact_cache_lock:
-        _category_levels_cache[key] = (mtime, levels)
-    return levels
+            booster = lgb.Booster(model_file=str(MODEL_PATH))
+            if booster.feature_name() != ml_cfg.CATEGORICAL_FEATURES + ml_cfg.NUMERIC_FEATURES:
+                raise ValueError("Unexpected model features")
+            if booster.params.get("objective") != "binary" or booster.pandas_categorical is None:
+                raise ValueError("Expected a binary classifier with categorical metadata")
+            levels = dict(zip(ml_cfg.CATEGORICAL_FEATURES, booster.pandas_categorical, strict=True))
+            snapshot = (booster, levels)
+            _classifier_cache[MODEL_PATH] = (version, snapshot)
+            return snapshot
+    except (OSError, ValueError, lgb.basic.LightGBMError) as exc:
+        raise ModelArtifactsNotFoundError(
+            "Classifier unavailable. Run scripts/train_model.py first."
+        ) from exc
 
 
 def _follower_tier(follower_count: Optional[float]) -> str:
@@ -132,15 +114,9 @@ def resolve_topic(topic: str, category_levels: dict) -> str:
     return match_topic(topic, category_levels.get("primary_topic_tag", [])) or normalize_topic(topic)
 
 
-def topic_is_known(topic: str) -> bool:
-    """False when the model has never seen this topic, so scoring treats it as missing."""
-    return match_topic(topic, load_category_levels().get("primary_topic_tag", [])) is not None
-
-
-def score_idea(idea: dict, user_context: dict) -> float:
-    classifier = load_classifier()
-    category_levels = load_category_levels()
+def score_idea(idea: dict, user_context: dict, snapshot: tuple) -> float:
+    classifier, category_levels = snapshot
     idea = {**idea, "primary_topic_tag": resolve_topic(idea["primary_topic_tag"], category_levels)}
     raw_df = build_idea_feature_row(idea, user_context)
     X = apply_known_category_levels(prepare_model_matrix(raw_df), category_levels)
-    return float(classifier.predict_proba(X)[:, 1][0])
+    return float(classifier.predict(X)[0])

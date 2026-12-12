@@ -1,11 +1,11 @@
 import hashlib
+from tempfile import TemporaryDirectory
 import json
 import sys
 from pathlib import Path
 
 sys.path.append(str(Path(__file__).resolve().parents[1]))
 
-import joblib
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -25,17 +25,19 @@ from ml.models import train_classifier, train_regressor
 from ml.shap_analysis import compute_shap_values, global_feature_importance, planted_signal_shap_check
 
 FEATURES_PATH = Path(__file__).resolve().parents[1] / "data" / "features.parquet"
-MODEL_ARTIFACT_PATH = Path(__file__).resolve().parents[1] / "data" / "classifier.joblib"
-CATEGORY_LEVELS_PATH = Path(__file__).resolve().parents[1] / "data" / "category_levels.json"
-
-
-def file_sha256(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+MODEL_ARTIFACT_PATH = FEATURES_PATH.with_name("classifier.txt")
 
 
 def main():
-    df = load_labeled_feature_table(str(FEATURES_PATH))
-    data_hash = file_sha256(FEATURES_PATH)
+    with TemporaryDirectory() as directory:
+        train(Path(directory))
+
+
+def train(work_dir: Path):
+    with FEATURES_PATH.open("rb") as source:
+        data_hash = hashlib.file_digest(source, "sha256").hexdigest()
+        source.seek(0)
+        df = load_labeled_feature_table(source)
 
     train_df, test_df = temporal_train_test_split(df)
     X_train, X_test = split_model_matrices(train_df, test_df)
@@ -47,17 +49,6 @@ def main():
 
     classifier = train_classifier(X_train, y_class_train)
     regressor = train_regressor(X_train, y_reg_train)
-
-    category_levels = {col: X_train[col].cat.categories.tolist() for col in cfg.CATEGORICAL_FEATURES}
-    # Write levels first: during a category-adding retrain, the old model treats new levels as
-    # unknown. Reversing the order can make the new model receive categories as missing; removals
-    # have the corresponding compatibility risk.
-    with atomic_path(CATEGORY_LEVELS_PATH) as tmp_path:
-        tmp_path.write_text(json.dumps(category_levels))
-    with atomic_path(MODEL_ARTIFACT_PATH) as tmp_path:
-        joblib.dump(classifier, tmp_path)
-    print(f"Saved category levels to {CATEGORY_LEVELS_PATH}")
-    print(f"Saved classifier to {MODEL_ARTIFACT_PATH}")
 
     class_proba = classifier.predict_proba(X_test)[:, 1]
     reg_pred = regressor.predict(X_test)
@@ -80,7 +71,7 @@ def main():
     importance_df = global_feature_importance(shap_values, list(X_test.columns))
     signal_check_df = planted_signal_shap_check(shap_values, X_test, test_df, cfg.PLANTED_SIGNAL)
 
-    importance_path = Path("/tmp/shap_feature_importance.csv")
+    importance_path = work_dir / "shap_feature_importance.csv"
     importance_df.to_csv(importance_path, index=False)
 
     fig, ax = plt.subplots(figsize=(8, 6))
@@ -89,7 +80,7 @@ def main():
     ax.set_xlabel("mean |SHAP value|")
     ax.set_title("Top 15 feature importances (classifier)")
     plt.tight_layout()
-    shap_plot_path = Path("/tmp/shap_importance.png")
+    shap_plot_path = work_dir / "shap_importance.png"
     fig.savefig(shap_plot_path)
     plt.close(fig)
 
@@ -118,7 +109,7 @@ def main():
             "regressor_spearman": model_spearman,
             "regressor_baseline_spearman": baseline_spearman,
         }
-        summary_path = Path("/tmp/week4_summary.json")
+        summary_path = work_dir / "week4_summary.json"
         summary_path.write_text(json.dumps(summary, indent=2))
         mlflow.log_artifact(str(summary_path))
         mlflow.log_artifact(str(importance_path))
@@ -140,10 +131,16 @@ def main():
     print(signal_check_df.to_string(index=False))
 
     signal_recovered = bool(
-        (signal_check_df["topic_shap_match"] > signal_check_df["topic_shap_non_match"]).all()
+        len(signal_check_df) == len(cfg.PLANTED_SIGNAL)
+        and (signal_check_df["topic_shap_match"] > signal_check_df["topic_shap_non_match"]).all()
         and (signal_check_df["hook_shap_match"] > signal_check_df["hook_shap_non_match"]).all()
     )
-    print(f"\nPlanted signal recovered in ALL {len(signal_check_df)} niches (topic + hook SHAP both higher for matches): "f"{'PASS' if signal_recovered else 'FAIL'}")
+    print(f"\nPlanted signal recovered in ALL {len(cfg.PLANTED_SIGNAL)} niches (topic + hook SHAP both higher for matches): "f"{'PASS' if signal_recovered else 'FAIL'}")
+
+
+    with atomic_path(MODEL_ARTIFACT_PATH) as tmp_path:
+        classifier.booster_.save_model(str(tmp_path))
+    print(f"Saved classifier to {MODEL_ARTIFACT_PATH}")
 
 
 if __name__ == "__main__":

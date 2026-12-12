@@ -60,7 +60,7 @@ The "Viewing user" box updates the selected ID on every keystroke, and each page
 
 | Change | What to touch |
 | --- | --- |
-| Add a platform, content type or hook type | `app/models.py` lists, a new Alembic migration for the CHECK constraints, `synthetic_data/config.py` if the generator should emit it, `frontend/lib/labels.ts`, then rebuild features and retrain. Existing model files will treat the new value as unseen. |
+| Add a platform, content type or hook type | `app/models.py` lists, a new Alembic migration for the CHECK constraints, `synthetic_data/config.py` if the generator should emit it, `frontend/lib/labels.ts`, then rebuild features and retrain. Existing model file will treat the new value as unseen. |
 | Add or change a model feature | `features/` (compute it), `ml/config.py` (feature lists), `ml/idea_scoring.py` (inference row), then `build_features.py` and `train_model.py`. Keep training and serving construction identical, and check the leakage tests. |
 | Change the label definition or the 3 and 10 post thresholds | `features/config.py` and `features/builder.py`, then rebuild and retrain. Update [ml-pipeline.md](ml-pipeline.md) and [insights-and-leaderboard.md](insights-and-leaderboard.md). |
 | Add an Insights section | A function in `app/insight_service.py`, a threshold in `insight_config.py`, a field in the response and in `frontend/lib/api.ts`, then the page. |
@@ -107,7 +107,7 @@ Frontend tests cover the four pages, the user selector and user switching, the r
 ### Read this before running the backend suite
 
 - **Use a disposable database with pgvector installed in public.** The suite creates a unique schema, runs all Alembic migrations in it and drops it on exit. The test role needs CREATE on the database. Killing pytest can leave an isolated schema behind.
-- **It loads the real embedding model** in some tests, so the first run needs the model files (baked into the Docker image).
+- **It loads the real embedding model** in some tests, so the first run needs the model file (baked into the Docker image).
 - **It needs the migrations applied** to the target database.
 
 The safest pattern is still a throwaway database on the same server. Create it, point `DATABASE_URL` at it for one command, migrate and test:

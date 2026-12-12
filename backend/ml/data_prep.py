@@ -3,12 +3,14 @@
 Keep splitting and leakage exclusions separate from model fitting so they
 can be tested without training a model.
 """
+from typing import BinaryIO
+
 import pandas as pd
 
 from ml import config as cfg
 
 
-def load_labeled_feature_table(path: str) -> pd.DataFrame:
+def load_labeled_feature_table(path: str | BinaryIO) -> pd.DataFrame:
     df = pd.read_parquet(path)
     before = len(df)
     df = df.dropna(subset=[cfg.CLASSIFIER_TARGET, cfg.REGRESSOR_TARGET]).copy()

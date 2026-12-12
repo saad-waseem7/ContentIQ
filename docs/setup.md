@@ -59,13 +59,12 @@ All scripts live in `backend/scripts` and run inside the `api` container as `doc
 | `compute_baselines.py` | Latest metric snapshot per post, from PostgreSQL | `user_baselines` rows (upsert) | Median, 25th and 75th percentile per creator, platform and format, for groups with at least 3 posts. No application code reads this table. |
 | `generate_embeddings.py` | Posts with `caption_embedding IS NULL` | `content.caption_embedding` | Text is title plus caption. Posts with neither are skipped. Safe to rerun: it only fills missing vectors. |
 | `build_features.py` | Users, channels, content, latest metric snapshot, embeddings | `backend/data/features.parquet` | Rewrites the whole table. Prints row count (39 columns) and labeled-row count. |
-| `train_model.py` | `features.parquet` | `classifier.joblib`, `category_levels.json`, one MLflow run | Needs the MLflow server. See the note below. |
+| `train_model.py` | `features.parquet` | `classifier.txt`, one MLflow run | Needs the MLflow server. See the note below. |
 | `verify_mlflow.py` | none | One MLflow smoke run | Connectivity check only. |
 | `train_model_pca_experiment.py` | `features.parquet`, embeddings from PostgreSQL | `backend/data/experiments/` | Optional experiment. Does not touch the serving model. |
 
-`train_model.py` writes the serving files before it computes evaluation metrics, SHAP values or the MLflow run. If it fails later (for example because the MLflow server is down), the new `classifier.joblib` and `category_levels.json` are already in place. The PASS and FAIL lines it prints at the end are informational and do not stop or roll back anything.
+After upgrading, run `build_features.py` and `train_model.py` again. The API reads only native LightGBM `classifier.txt` with embedded category levels. Old joblib files are ignored. Only use artifacts from your own pipeline. Publication follows evaluation and tracking. Printed thresholds remain informational.
 
-The two model files must come from the same run. Copying only one of them gives the classifier a different category vocabulary than it was trained with.
 
 ### When to rerun what
 
@@ -108,7 +107,7 @@ Docker is the supported route. The following works if you need a native setup. I
 | API exits with `ValueError: LLM_PROVIDER must be one of ('mock', 'gemini')` | Typo in `LLM_PROVIDER` | Fix the value in `.env` and recreate the API container |
 | API exits with `ValueError: GEMINI_API_KEY is not set` | `LLM_PROVIDER=gemini` with an empty key | Set the key, or set `LLM_PROVIDER=mock`. |
 | `503 Feature table not found at ... Run scripts/build_features.py first.` | `backend/data/features.parquet` does not exist | Run the pipeline from step 5 of the README. |
-| `503 Classifier not found at ... Run scripts/train_model.py first.` | No trained model. `/recommend` checks for it before it calls the LLM. | Run `train_model.py`. |
+| `503 Classifier unavailable. Run scripts/train_model.py first.` | No trained model. `/recommend` checks for it before it calls the LLM. | Run `train_model.py`. |
 | `404 No content found for user_id ...` | The ID is mistyped, is not a UUID, or is not in the feature table (creator ingested after the last `build_features.py`, or no posts with usable metrics) | Check the ID, then rebuild features. |
 | `404 User ... has no top-performing content yet ...` | The creator has no post labeled as an over-performer | Pick a creator with more history. |
 | `404 No user found with id ...` on `/recommend` or `/recommendations` | The creator is in `features.parquet` but not in PostgreSQL, usually after `down -v` | Rerun the pipeline. |

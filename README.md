@@ -32,7 +32,7 @@ This repository is a complete working prototype: a synthetic data generator, a F
 synthetic_data/generator.py --POST /ingest--> FastAPI --> PostgreSQL + pgvector
                                                               |
                           batch scripts (backend/scripts), run by hand
-                          embeddings -> features.parquet -> classifier.joblib
+                          embeddings -> features.parquet -> classifier.txt
                                                               |
 Next.js  <---- JSON over HTTP ---->  FastAPI  <--- reads --- backend/data/*
                                         |
@@ -159,7 +159,7 @@ The backend suite creates, migrates and drops a unique test schema in the databa
 
 - The data is synthetic and contains a deliberately planted signal, so model metrics show that the pipeline recovers that signal, not how it would perform on real creators.
 - There is no authentication. Anyone who can reach the API can read any creator's data, write through `/ingest`, and trigger LLM calls.
-- Features and model files are rebuilt by hand. New ingested data does not appear in the leaderboard, insights or recommendations until `build_features.py` runs, and the model does not learn from it until `train_model.py` runs.
+- The feature table and classifier are rebuilt by hand. New ingested data does not appear in the leaderboard, insights or recommendations until `build_features.py` runs, and the model does not learn from it until `train_model.py` runs.
 - The compose setup is a development setup: hot-reload servers, a published database port and a default password.
 
 The full list, including defects found while preparing this handover, is in [docs/limitations.md](docs/limitations.md).

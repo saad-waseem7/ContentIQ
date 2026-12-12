@@ -13,7 +13,7 @@ The API is a FastAPI application (`backend/app/main.py`). It listens on port 800
   - An unhandled exception returns HTTP 500 with the plain text `Internal Server Error`.
 - **No pagination, rate limiting or versioning.**
 - **Timestamps** are ISO 8601. Send timezone-aware values.
-- **The feature table is a snapshot.** `/content`, `/insights`, `/recommend` and `/predict` read `backend/data/features.parquet` and, for the last two, `classifier.joblib`. Data ingested after the last pipeline run is not reflected. See [setup.md](setup.md#pipeline-reference).
+- **The feature table is a snapshot.** `/content`, `/insights`, `/recommend` and `/predict` read `backend/data/features.parquet` and, for the last two, `classifier.txt`. Data ingested after the last pipeline run is not reflected. See [setup.md](setup.md#pipeline-reference).
 
 ## Summary
 
@@ -196,7 +196,7 @@ Response, 201:
 | 404 | The user is not in the feature table, has no winning posts, or does not exist in PostgreSQL. A malformed ID also returns 404. |
 | 422 | `user_id` missing or longer than 64 characters |
 | 502 | The LLM failed or returned invalid output for all three candidates. Nothing is saved. |
-| 503 | `features.parquet` or the model files are missing. Both are checked before any LLM call. |
+| 503 | `features.parquet` or the model file is missing. Both are checked before any LLM call. |
 
 ## GET /recommendations
 
@@ -264,6 +264,6 @@ Response, 200:
 | --- | --- |
 | 404 | The user is not in the feature table, has no winning posts, or the ID is malformed |
 | 422 | Invalid enum value, blank caption or topic, oversized field, missing `user_id` |
-| 503 | `features.parquet` or the model files are missing |
+| 503 | `features.parquet` or the model file is missing |
 
 Unlike `/recommend`, this endpoint does not check that the user exists in PostgreSQL. The feature table alone is enough.

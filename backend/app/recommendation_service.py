@@ -20,7 +20,8 @@ from features.config import MIN_PRIOR_POSTS_FOR_RANKING, RECENT_POSTS_WINDOW
 from features.embeddings import embed_texts
 from llm.base import LLMClient
 from llm.coach import generate_ideas
-from ml.idea_scoring import load_category_levels, load_classifier, score_idea, topic_is_known
+from features.topics import match_topic
+from ml import idea_scoring
 
 GROUNDING_TOP_K = 5
 N_CANDIDATES = 3
@@ -190,8 +191,7 @@ def generate_recommendation(db: Session, user_id: str, llm_client: LLMClient) ->
     user_uuid = _require_user(db, user_id)
 
     # Same reason: a missing model would otherwise surface only after the LLM calls were paid for.
-    load_classifier()
-    load_category_levels()
+    snapshot = idea_scoring.load_classifier()
 
     top_k = _select_grounding_posts(winners_df)
     niche = user_df["niche"].iloc[0]
@@ -211,7 +211,7 @@ def generate_recommendation(db: Session, user_id: str, llm_client: LLMClient) ->
     for idea, embedding in zip(ideas, caption_embeddings):
         caption_embedding = np.array(embedding)
         ctx = _complete_context_for_idea(base_context, idea, caption_embedding)
-        score = score_idea(idea, ctx)
+        score = idea_scoring.score_idea(idea, ctx, snapshot)
         scored_candidates.append((idea, score))
 
     best_idea, best_score = _select_best_candidate(scored_candidates)
@@ -242,11 +242,13 @@ def score_custom_idea(db: Session, user_id: str, idea: dict) -> CustomIdeaScore:
     if winners_df.empty:
         raise NoWinningContentError(f"User {user_id} has no top-performing content yet to score against.")
 
+    snapshot = idea_scoring.load_classifier()
     base_context = _build_base_user_context(db, user_df, winners_df)
     caption_embedding = np.array(embed_texts([idea["sample_caption"]])[0])
     ctx = _complete_context_for_idea(base_context, idea, caption_embedding)
-    score = score_idea(idea, ctx)
-    return CustomIdeaScore(score, topic_is_known(idea["primary_topic_tag"]))
+    score = idea_scoring.score_idea(idea, ctx, snapshot)
+    known = match_topic(idea["primary_topic_tag"], snapshot[1]["primary_topic_tag"])
+    return CustomIdeaScore(score, known is not None)
 
 
 def get_recommendation_history(db: Session, user_id: str) -> list[models.Recommendation]:

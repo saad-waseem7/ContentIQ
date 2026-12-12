@@ -23,7 +23,6 @@ The project has no security model beyond input validation. Do not expose it to a
 | Unauthenticated writes | `POST /ingest` creates users, channels, content and metrics for anyone. Bulk posting can fill the database. |
 | Cost abuse | `POST /recommend` makes up to 6 Gemini calls per request with no rate limit or quota. A loop of requests spends your key's quota or budget. |
 | Prompt injection surface | `niche`, topic tags and captions that reach the prompt come from ingested data. Attacker-controlled text can try to steer the model. Output is validated against closed lists and a numeric grounding check, which limits the damage, but the caption and rationale text are free-form and shown to users. |
-| Pickle deserialization | `classifier.joblib` is loaded with `joblib.load`. A tampered file runs code in the API process. Treat `backend/data/` as trusted, and never load a model from an unknown source. |
 | Default credentials and exposed port | `.env.example` is meant to be edited, but the database port is published on IPv4 loopback, so other local processes can connect. |
 | CORS | Allows `http://localhost:3000` only, hard-coded in `app/main.py`. Deploying anywhere else requires a code change. |
 | Development servers | Compose runs `uvicorn --reload` and `next dev`. They are not hardened, and `./backend` and `./frontend` are bind-mounted into the containers. |
@@ -81,8 +80,6 @@ All **verified** by code reading unless stated.
 ### Data pipeline
 
 - **Manual refresh.** The feature table and model are rebuilt by running scripts by hand. There is no schedule, trigger or staleness check. New data is invisible until `build_features.py`, and the model does not learn it until `train_model.py`.
-- **`train_model.py` overwrites the serving files before it evaluates.** A failure afterwards (MLflow down, a SHAP error) leaves a new, unevaluated model in place. The pass and fail lines it prints do not roll anything back.
-- **Mismatched model files.** `classifier.joblib` and `category_levels.json` must come from the same run. Nothing verifies that.
 - **Stale `backend/data/` after a database wipe.** The files outlive `docker compose down -v` because they live on the host. The API then lists creators that no longer exist.
 - **The generator is not idempotent** and sends one HTTP request per post.
 - **`user_baselines` is unused.** `compute_baselines.py` fills it, and no application code reads it. It is a leftover of the original design.

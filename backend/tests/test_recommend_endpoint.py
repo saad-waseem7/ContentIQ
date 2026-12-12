@@ -23,10 +23,10 @@ class _StubClassifierAscendingScores:
     one generated, which would silently pass a weaker test."""
     call_count = 0
 
-    def predict_proba(self, X):
+    def predict(self, X):
         _StubClassifierAscendingScores.call_count += 1
         score = 0.2 * _StubClassifierAscendingScores.call_count
-        return np.array([[1 - score, score]])
+        return np.array([score])
 
 
 class _ThreeDistinctIdeasClient:
@@ -56,23 +56,17 @@ class _ThreeDistinctIdeasClient:
 
 
 def _install_stub_model(tmp_path, monkeypatch):
-    """Writes minimal model artifacts. /recommend checks they exist before it calls the LLM."""
-    import json as json_module
-    import joblib
+    """Provide an in-memory model for the preflight check and scoring."""
 
-    joblib.dump(_StubClassifierAscendingScores(), tmp_path / "classifier.joblib")
-    (tmp_path / "category_levels.json").write_text(json_module.dumps({
+    snapshot = (_StubClassifierAscendingScores(), {
         "content_type": ["carousel"], "hook_type": ["story"], "platform": ["instagram"],
         "niche": ["fitness"], "duration_bucket": ["not_applicable"], "follower_tier": ["5k_to_50k"],
         "primary_topic_tag": ["transformation"],
-    }))
-    monkeypatch.setattr(idea_scoring, "MODEL_PATH", tmp_path / "classifier.joblib")
-    monkeypatch.setattr(idea_scoring, "CATEGORY_LEVELS_PATH", tmp_path / "category_levels.json")
+    })
+    monkeypatch.setattr(idea_scoring, "load_classifier", lambda: snapshot)
 
 
 def test_recommend_selects_highest_scored_candidate_not_first(tmp_path, monkeypatch):
-    import json as json_module
-    import joblib
     from app.database import SessionLocal
     from app import models as db_models
 
@@ -87,14 +81,12 @@ def test_recommend_selects_highest_scored_candidate_not_first(tmp_path, monkeypa
     monkeypatch.setattr(leaderboard_service, "FEATURES_PATH", path)
 
     _StubClassifierAscendingScores.call_count = 0
-    joblib.dump(_StubClassifierAscendingScores(), tmp_path / "classifier.joblib")
-    (tmp_path / "category_levels.json").write_text(json_module.dumps({
+    snapshot = (_StubClassifierAscendingScores(), {
         "content_type": ["carousel"], "hook_type": ["story"], "platform": ["instagram"],
         "niche": ["fitness"], "duration_bucket": ["not_applicable"], "follower_tier": ["5k_to_50k"],
         "primary_topic_tag": ["transformation"],
-    }))
-    monkeypatch.setattr(idea_scoring, "MODEL_PATH", tmp_path / "classifier.joblib")
-    monkeypatch.setattr(idea_scoring, "CATEGORY_LEVELS_PATH", tmp_path / "category_levels.json")
+    })
+    monkeypatch.setattr(idea_scoring, "load_classifier", lambda: snapshot)
 
     import app.routers.recommend as recommend_router
     monkeypatch.setattr(recommend_router, "_llm_client", _ThreeDistinctIdeasClient())
@@ -182,7 +174,7 @@ def test_503_when_model_artifacts_missing(tmp_path, monkeypatch):
     rows = [_make_row(user_id, str(uuid.uuid4()), performance_z=2.0, label=True)]
     path = _write_features(tmp_path, rows)
     monkeypatch.setattr(leaderboard_service, "FEATURES_PATH", path)
-    monkeypatch.setattr(idea_scoring, "MODEL_PATH", tmp_path / "nope.joblib")
+    monkeypatch.setattr(idea_scoring, "MODEL_PATH", tmp_path / "missing.txt")
 
     client = TestClient(app)
     resp = client.post(f"/recommend?user_id={user_id}")
@@ -266,9 +258,9 @@ def test_feedback_404_on_malformed_recommendation_id():
 class _PlatformRecordingClassifier:
     seen_platforms: list = []
 
-    def predict_proba(self, X):
+    def predict(self, X):
         _PlatformRecordingClassifier.seen_platforms.append(X["platform"].iloc[0])
-        return np.array([[0.5, 0.5]])
+        return np.array([0.5])
 
 
 class _PromptRecordingMock(MockLLMClient):
@@ -282,8 +274,6 @@ class _PromptRecordingMock(MockLLMClient):
 
 
 def test_recommend_scores_with_the_creators_platform_and_tells_the_llm_about_it(tmp_path, monkeypatch):
-    import json as json_module
-    import joblib
     import app.routers.recommend as recommend_router
 
     user_id = str(uuid.uuid4())
@@ -292,14 +282,12 @@ def test_recommend_scores_with_the_creators_platform_and_tells_the_llm_about_it(
     monkeypatch.setattr(leaderboard_service, "FEATURES_PATH", _write_features(tmp_path, rows))
 
     _PlatformRecordingClassifier.seen_platforms = []
-    joblib.dump(_PlatformRecordingClassifier(), tmp_path / "classifier.joblib")
-    (tmp_path / "category_levels.json").write_text(json_module.dumps({
+    snapshot = (_PlatformRecordingClassifier(), {
         "content_type": ["carousel"], "hook_type": ["story"], "platform": ["instagram", "tiktok"],
         "niche": ["fitness"], "duration_bucket": ["not_applicable"], "follower_tier": ["5k_to_50k"],
         "primary_topic_tag": ["transformation"],
-    }))
-    monkeypatch.setattr(idea_scoring, "MODEL_PATH", tmp_path / "classifier.joblib")
-    monkeypatch.setattr(idea_scoring, "CATEGORY_LEVELS_PATH", tmp_path / "category_levels.json")
+    })
+    monkeypatch.setattr(idea_scoring, "load_classifier", lambda: snapshot)
 
     llm = _PromptRecordingMock(response_overrides={"platform": "tiktok"})  # the LLM ignores the instruction
     monkeypatch.setattr(recommend_router, "_llm_client", llm)
@@ -322,7 +310,7 @@ def test_503_for_missing_model_is_raised_before_any_llm_call(tmp_path, monkeypat
     _create_db_user(user_id)
     rows = [_make_row(user_id, str(uuid.uuid4()), performance_z=2.0, label=True)]
     monkeypatch.setattr(leaderboard_service, "FEATURES_PATH", _write_features(tmp_path, rows))
-    monkeypatch.setattr(idea_scoring, "MODEL_PATH", tmp_path / "nope.joblib")
+    monkeypatch.setattr(idea_scoring, "MODEL_PATH", tmp_path / "missing.txt")
 
     resp = TestClient(app).post(f"/recommend?user_id={user_id}")
 

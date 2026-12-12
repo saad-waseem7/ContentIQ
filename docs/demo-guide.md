@@ -9,7 +9,7 @@ Run these from the repository root on the host. Each one should succeed before y
 ```bash
 docker compose ps                                  # db, api, mlflow, frontend are running
 curl -s http://localhost:8000/health               # {"status":"ok","database":"connected"}
-ls backend/data                                    # features.parquet, classifier.joblib, category_levels.json
+ls backend/data                                    # features.parquet, classifier.txt
 ```
 
 1. **Choose a creator in advance.** The leaderboard needs at least 10 earlier posts in a platform and format group before a post is ranked, so pick a creator with a long history in one platform. The query in README step 6 lists creators by post count. Check the choice against the API before the demo:

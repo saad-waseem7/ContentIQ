@@ -57,8 +57,7 @@ Because `./backend` is bind-mounted, the files in `backend/data/` live on your h
 | User baselines | PostgreSQL, `user_baselines` | `compute_baselines.py` | Nothing in the application |
 | Recommendations | PostgreSQL, `recommendations` | `/recommend`, feedback endpoint | `/recommendations`, feedback endpoint |
 | Feature table | `backend/data/features.parquet` | `build_features.py` | Leaderboard, insights, recommendations, prediction, `train_model.py` |
-| Classifier | `backend/data/classifier.joblib` | `train_model.py` | Recommendations, prediction |
-| Category levels | `backend/data/category_levels.json` | `train_model.py` | Recommendations, prediction |
+| Classifier | `backend/data/classifier.txt` | `train_model.py` | Recommendations, prediction |
 | PCA experiment output | `backend/data/experiments/` | `train_model_pca_experiment.py` | Nothing in the application |
 | Experiment runs, metrics, model copies | MLflow volume | `train_model.py` | MLflow UI |
 | Theme choice | Browser `localStorage`, key `contentiq-theme` | Frontend | Frontend |
@@ -130,7 +129,7 @@ Retrieval by vector similarity was considered and deferred, because ranking by p
 
 All server caches are per process. The compose setup runs one uvicorn process, so they behave as a single cache. With several workers each would hold its own copy and warm up independently.
 
-Artifact files are written atomically (write to a `.tmp` sibling, then `os.replace`), so a request never reads a half-written file. `train_model.py` writes `category_levels.json` before `classifier.joblib`. A request that lands between the two writes pairs the old model with the new levels, which is safe when a retrain adds categories.
+Each writer uses a unique sibling temporary file and publishes with `os.replace`. Each scoring request pins one native LightGBM booster with its embedded categorical levels.
 
 ## Design decisions worth knowing
 

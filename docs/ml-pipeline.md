@@ -104,8 +104,8 @@ LightGBM handles missing values natively and uses its own categorical splits, so
 1. Load `features.parquet` and drop rows without a label (no valid history).
 2. **Split by time per creator.** Each creator's labeled posts are sorted by `posted_at`. The last 20% (at least one post) go to the test set along with ties at the boundary. Training excludes outcomes captured after that cutoff. Both training scripts learn category levels only from the training split. The split is per creator, not a single global cutoff date, so a training row from one creator can be later in calendar time than a test row from another. It measures forward-in-time prediction for creators the model has already seen, not generalization to new creators.
 3. Train a LightGBM classifier on `label_overperformer` and a LightGBM regressor on `performance_z`, both on the training rows only.
-4. **Write the serving files**: `category_levels.json`, then `classifier.joblib`. The classifier that serves traffic is the one trained on the 80% split. It is not refit on all rows.
-5. Evaluate on the test rows, compare with a baseline, run SHAP, log everything to MLflow, and print an acceptance summary.
+4. Evaluate on test rows, compare with the baseline, run SHAP, log to MLflow and print the acceptance summary.
+5. Publish the training-split booster and its ordered category levels together in `classifier.txt`. Thresholds are informational. A failed evaluation or tracking call prevents publication.
 
 Hyperparameters (`ml/config.py`, fixed seed 42):
 
@@ -160,9 +160,6 @@ The test-set positive rate is 24.2%, so a model with no skill would score a PR-A
 | File | Written by | Purpose |
 | --- | --- | --- |
 | `backend/data/features.parquet` | `build_features.py` | Leaderboard, insights, recommendation context, training input |
-| `backend/data/classifier.joblib` | `train_model.py` | Serving classifier |
-| `backend/data/category_levels.json` | `train_model.py` | The category vocabulary the classifier was trained with |
+| `backend/data/classifier.txt` | `train_model.py` | Serving classifier |
 
-At serving time the categorical columns are rebuilt with the saved levels, in the same order, so category codes line up with training. Values the model has never seen become missing. All three files are replaced atomically. The two model files must come from one training run.
-
-`joblib` files are Python pickles. Load only files produced by your own pipeline.
+At serving time the categorical columns are rebuilt with the saved levels, in the same order, so category codes line up with training. Values the model has never seen become missing. The model and levels share one atomic artifact. Rebuild features and retrain when upgrading from the joblib format.
