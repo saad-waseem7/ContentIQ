@@ -1,5 +1,6 @@
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.types import ASGIApp, Receive, Scope, Send
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
@@ -72,6 +73,13 @@ app.add_middleware(
     allow_origins=[UI_ORIGIN],
     allow_methods=["GET", "POST"],
     allow_headers=["Content-Type"],
+)
+
+# Reject foreign Host headers even when a browser resolves a domain to loopback.
+app.add_middleware(
+    TrustedHostMiddleware,
+    allowed_hosts=["localhost", "127.0.0.1", "api", "contentiq_api", "testserver"],
+    www_redirect=False,
 )
 
 app.include_router(health.router)

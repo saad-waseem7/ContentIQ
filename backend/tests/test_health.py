@@ -32,3 +32,9 @@ def test_health_returns_503_when_database_is_unreachable():
 
     assert response.status_code == 503
     assert response.json() == {"detail": "Database is not reachable"}
+
+
+def test_host_header_is_limited_to_local_and_compose_names():
+    assert client.get("/health", headers={"Host": "foreign.example:8000"}).status_code == 400
+    for host in ("localhost", "127.0.0.1", "api", "contentiq_api"):
+        assert client.get("/health", headers={"Host": f"{host}:8000"}).status_code == 200
