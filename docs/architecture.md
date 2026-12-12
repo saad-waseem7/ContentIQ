@@ -41,7 +41,7 @@ The classifier is the only model used at serving time. A LightGBM regressor is t
 | --- | --- | --- | --- |
 | `db` | `pgvector/pgvector:pg16` | `${POSTGRES_PORT}` to 5432 | Data in the `pgdata` volume. Health-checked with `pg_isready`. |
 | `api` | `backend/Dockerfile` (Python 3.11) | 8000 | Starts after `db` is healthy. Runs `uvicorn --reload`. `./backend` is bind-mounted at `/app`. |
-| `mlflow` | `ghcr.io/mlflow/mlflow:v3.18.1` | 5001 to 5000 | SQLite store and artifacts in the `mlflow_data` volume. |
+| `mlflow` | `mlflow/Dockerfile` (MLflow 3.18.1 with updated packaging tools) | 5001 to 5000 | SQLite store and artifacts in the `mlflow_data` volume. |
 | `frontend` | `frontend/Dockerfile` (Node 22) | 3000 | Runs `npm run dev`. `./frontend` is bind-mounted, with anonymous volumes over `node_modules` and `.next`. |
 
 Because `./backend` is bind-mounted, the files in `backend/data/` live on your host, not in a Docker volume. They survive `docker compose down -v`; the database does not. See [setup.md](setup.md#resetting-state).

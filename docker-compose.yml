@@ -33,7 +33,7 @@ services:
         condition: service_healthy
 
   mlflow:
-    image: ghcr.io/mlflow/mlflow:v3.18.1
+    build: ./mlflow
     container_name: contentiq_mlflow
     restart: unless-stopped
     ports:

@@ -78,7 +78,7 @@ After upgrading, run `build_features.py` and `train_model.py` again. The API rea
 
 ## Upgrading tracking
 
-Compose now uses MLflow 3.18.1 with proxied artifacts and an explicit host list. For existing 2.x tracking volumes, stop the tracking server, back up the volume, then run `docker compose run --rm mlflow mlflow db upgrade sqlite:////mlflow/mlflow.db` before starting the new server. Existing experiments retain their artifact locations. Training now uses the fresh `contentiq-capture-aware-v1` experiment for the revised feature rules and proxied artifacts. See the [MLflow upgrade guide](https://mlflow.org/docs/latest/self-hosting/architecture/backend-store/).
+Compose now uses MLflow 3.18.1 with proxied artifacts and an explicit host list. For existing 2.x tracking volumes, stop the tracking server, back up the volume, then run `docker compose run --build --rm mlflow mlflow db upgrade sqlite:////mlflow/mlflow.db` before starting the new server. Existing experiments retain their artifact locations. Training now uses the fresh `contentiq-capture-aware-v1` experiment for the revised feature rules and proxied artifacts. See the [MLflow upgrade guide](https://mlflow.org/docs/latest/self-hosting/architecture/backend-store/).
 
 ## Resetting state
 
