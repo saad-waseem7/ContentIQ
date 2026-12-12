@@ -9,7 +9,7 @@ The API is a FastAPI application (`backend/app/main.py`). It listens on port 800
 - **IDs.** Creator IDs and recommendation IDs are UUID strings, but most endpoints take them as plain strings. A malformed ID is treated as "not found" and returns 404, not 422.
 - **Errors come in two shapes.**
   - Application errors: `{"detail": "message"}`.
-  - Request validation errors (HTTP 422): `{"detail": [{"type": "...", "loc": ["body", "platform"], "msg": "...", "input": ..., "ctx": ...}]}`.
+  - Request validation errors (HTTP 422): `{"detail": [{"type": "...", "loc": ["body", "platform"], "msg": "..."}]}`.
   - An unhandled exception returns HTTP 500 with the plain text `Internal Server Error`.
 - **No pagination, rate limiting or versioning.**
 - **Timestamps** are ISO 8601. Send timezone-aware values.
@@ -40,10 +40,10 @@ Applied by Pydantic at the API boundary and returned as 422 when exceeded.
 | `content.caption`, `/predict` `sample_caption` | 5,000 characters |
 | `/predict` `primary_topic_tag` | 200 characters |
 | `content.hashtags`, `content.topic_tags` | 100 items, 200 characters each |
-| `user_id` query parameter on `/predict`, `/recommend`, `/recommendations` | 64 characters |
+| `user_id` query parameter on all endpoints | 64 characters |
 | `recommendation_id` path parameter | 64 characters |
 
-`duration_sec`, `follower_count` and the metric counts (`impressions`, `reach`, `views`, `likes`, `comments`, `shares`, `saves`, `watch_time_sec`, `avg_pct_watched`) must be zero or greater, otherwise 422. `followers_gained` may be negative. There are no upper bounds.
+`duration_sec`, `follower_count` and the metric counts (`impressions`, `reach`, `views`, `likes`, `comments`, `shares`, `saves`, `watch_time_sec`, `avg_pct_watched`) must be zero or greater, otherwise 422. `followers_gained` may be negative. Integer fields fit signed 32-bit PostgreSQL columns. Floating point values must be finite. Text must exclude NUL. Each post accepts up to 1,000 metric snapshots. POST bodies over 1 MiB return 413, including streamed requests. Validation errors omit raw input and context.
 
 ## GET /health
 

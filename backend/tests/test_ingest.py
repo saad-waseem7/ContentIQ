@@ -178,3 +178,33 @@ def test_browser_writes_require_a_local_origin():
         response = client.post("/ingest", headers={"Origin": origin}, json=payload)
         assert response.status_code == 403
     assert client.post("/ingest", headers={"Origin": "http://localhost:3000"}, json=payload).status_code == 201
+
+
+def test_ingest_bounds_before_database_writes():
+    channel_id = _create_channel()
+    when = "2026-01-01T12:00:00Z"
+    content = {"channel_id": channel_id, "content_type": "text", "posted_at": when}
+    for change in (
+        {"duration_sec": 2**31}, {"topic_tags": ["bad\x00tag"]}, {"caption": "bad\x00text"},
+        {"metrics": [{"captured_at": when}] * 1001},
+        {"metrics": [{"captured_at": when, "followers_gained": -(2**31)-1}]},
+    ):
+        assert client.post("/ingest", json={"content": {**content, **change}}).status_code == 422
+    assert client.post("/ingest", json={"content": {**content, "duration_sec": 2**31-1}}).status_code == 201
+
+
+def test_invalid_float_and_binary_input_return_validation_errors():
+    for body in (b'{"channel":{"follower_count":NaN}}', b'\xff'):
+        response = client.post("/ingest", content=body, headers={"Content-Type": "application/octet-stream"} if body == b'\xff' else {"Content-Type": "application/json"})
+        assert response.status_code == 422
+        assert "input" not in response.json()["detail"][0]
+
+
+def test_body_limit_and_read_id_limits():
+    from app.main import MAX_BODY_BYTES
+
+    chunk = b" " * (MAX_BODY_BYTES // 2)
+    for body in (chunk * 2 + b" ", iter([chunk, chunk, b" "])):
+        assert client.post("/ingest", content=body).status_code == 413
+    for path in ("/insights", "/content"):
+        assert client.get(path, params={"user_id": "x" * 65}).status_code == 422

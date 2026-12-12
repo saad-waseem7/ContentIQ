@@ -28,7 +28,7 @@ The project has no security model beyond input validation. Do not expose it to a
 | CORS | Allows `http://localhost:3000` only, hard-coded in `app/main.py`. Deploying anywhere else requires a code change. |
 | Development servers | Compose runs `uvicorn --reload` and `next dev`. They are not hardened, and `./backend` and `./frontend` are bind-mounted into the containers. |
 | Secrets in images | `backend/.dockerignore` and `frontend/.dockerignore` keep local `.env` files and virtual environments out of image builds. Compose still injects the root `.env` at runtime, so never push or share a container filesystem or volume that holds real keys. |
-| No TLS, no security headers, no request-size limits beyond field limits | Not configured. |
+| No TLS or custom security headers | Not configured. |
 | Per-process caches and a shared model | Safe with the single-process compose setup. Multi-worker behavior and heavy concurrent use were not tested. |
 
 Before sharing a ZIP or a repository, check that `.env`, `backend/.env` and `frontend/.env.local` are not included. The ZIP supplied for this handover contained real `.env` files. They were not read or copied into the documentation, but if the project has been shared in that form, rotate any key that was in them.
