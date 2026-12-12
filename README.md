@@ -112,7 +112,7 @@ Use your own `POSTGRES_USER` and `POSTGRES_DB` if you changed them.
 
 ## Configuration
 
-Docker Compose loads the root `.env` into the database and API containers. The API also reads `backend/.env` if it exists, but values already set in the container environment win over that file.
+Docker Compose uses the root `.env` for interpolation and passes it to the API. The database receives only its three PostgreSQL settings. The API also reads `backend/.env` if it exists, but values already set in the container environment win over that file.
 
 | Variable | Purpose |
 | --- | --- |

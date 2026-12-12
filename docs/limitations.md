@@ -24,7 +24,7 @@ The project has no security model beyond input validation. Do not expose it to a
 | Cost abuse | `POST /recommend` makes up to 6 Gemini calls per request with no rate limit or quota. A loop of requests spends your key's quota or budget. |
 | Prompt injection surface | `niche`, topic tags and captions that reach the prompt come from ingested data. Attacker-controlled text can try to steer the model. Output is validated against closed lists and a numeric grounding check, which limits the damage, but the caption and rationale text are free-form and shown to users. |
 | Pickle deserialization | `classifier.joblib` is loaded with `joblib.load`. A tampered file runs code in the API process. Treat `backend/data/` as trusted, and never load a model from an unknown source. |
-| Default credentials and exposed port | `.env.example` is meant to be edited, but the database port is published on the host, and a weak password makes it reachable from other machines on the network. |
+| Default credentials and exposed port | `.env.example` is meant to be edited, but the database port is published on IPv4 loopback, so other local processes can connect. |
 | CORS | Allows `http://localhost:3000` only, hard-coded in `app/main.py`. Deploying anywhere else requires a code change. |
 | Development servers | Compose runs `uvicorn --reload` and `next dev`. They are not hardened, and `./backend` and `./frontend` are bind-mounted into the containers. |
 | Secrets in images | `backend/.dockerignore` and `frontend/.dockerignore` keep local `.env` files and virtual environments out of image builds. Compose still injects the root `.env` at runtime, so never push or share a container filesystem or volume that holds real keys. |

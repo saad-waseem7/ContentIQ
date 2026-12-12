@@ -8,11 +8,13 @@ Three files can hold configuration. All three are gitignored. Only the `.example
 
 | File | Read by | Needed for Docker setup |
 | --- | --- | --- |
-| `.env` (repository root) | Docker Compose, which injects it into the `db` and `api` containers and uses it to fill `${...}` placeholders | Yes |
+| `.env` (repository root) | Docker Compose, which injects it into the `api` container and uses it to fill `${...}` placeholders | Yes |
 | `backend/.env` | The API itself, from `/app/.env` inside the container (the working directory is `/app`) | No |
 | `frontend/.env.local` | Next.js | No |
 
 The API's settings class (`backend/app/config.py`) reads real environment variables first and `.env` in its working directory second. In Docker, anything in the root `.env` is already an environment variable, so it wins over `backend/.env`. Put everything in the root `.env` and you can ignore the other two files.
+
+All four published service ports bind to IPv4 loopback. The database receives only its PostgreSQL settings. Local processes can still reach these unauthenticated services.
 
 ### Variable reference
 

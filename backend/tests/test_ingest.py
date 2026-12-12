@@ -170,3 +170,10 @@ def test_ingest_still_allows_negative_followers_gained():
         }},
     )
     assert resp.status_code == 201
+
+def test_browser_writes_require_a_local_origin():
+    payload = {"user": {"niche": "fitness"}}
+    for origin in ("null", "https://example.org"):
+        response = client.post("/ingest", headers={"Origin": origin}, json=payload)
+        assert response.status_code == 403
+    assert client.post("/ingest", headers={"Origin": "http://localhost:3000"}, json=payload).status_code == 201
