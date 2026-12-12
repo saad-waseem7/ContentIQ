@@ -101,7 +101,7 @@ These do not affect the synthetic demo. They matter if real creator data is load
 
 ### LLM provider
 
-- **Gemini model name is not verifiable here.** The default `GEMINI_MODEL` is `gemini-3.6-flash`. Whether your key can call that name was not checked, because this review did not use credentials. The owner ran the live Gemini path once manually. Set `GEMINI_MODEL` explicitly.
+- **Gemini availability depends on the account.** The [live check](review-report.md#live-gemini-verification) verified one configured account. The selected model name was not collected, so availability of the default `gemini-3.6-flash` remains unconfirmed. Set `GEMINI_MODEL` to a model your account can use.
 - **Free-tier quota is small** (about 20 requests a day was observed by the maintainers). Not verified against current Google terms.
 - **Stall bound.** Per call timeout and disabled SDK retries bound a stalled provider to about two timeouts per request. This was tested with a fake model and the error path, not with a real stalled connection.
 

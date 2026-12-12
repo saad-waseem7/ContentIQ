@@ -77,7 +77,7 @@ There is no repository-wide lint or format check and no Python type checker. The
 
 | Suite | Command (host) | Count | Where |
 | --- | --- | --- | --- |
-| Backend, pytest | `docker compose exec api pytest -q` | 193 tests | `backend/tests/` |
+| Backend, pytest | `docker compose exec api pytest -q` | 195 tests | `backend/tests/` |
 | Frontend, Vitest and React Testing Library | `docker compose exec frontend npm test` | 68 tests in 12 files | `__tests__/` folders under `frontend/` |
 
 See the [review report](review-report.md) for the current runs. The original handover recorded the following results.
@@ -100,7 +100,7 @@ Frontend tests cover the four pages, the user selector and user switching, the r
 ### Not covered
 
 - The batch scripts' database and MLflow flows (`build_features.py`, `generate_embeddings.py`, `train_model.py` end to end).
-- Real Gemini calls. The Gemini client is tested against a fake model object only.
+- The automated suites use a fake Gemini client or model. The [live verification](review-report.md#live-gemini-verification) was a separate manual run.
 - Browser-level end-to-end flows and Docker Compose startup.
 - Load, concurrency stress and security testing.
 

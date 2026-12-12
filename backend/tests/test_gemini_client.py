@@ -59,7 +59,7 @@ def test_deadline_exceeded_becomes_llm_generation_error(monkeypatch):
     model = _FakeModel(error=gexc.DeadlineExceeded("504 Deadline Exceeded"))
     client = _make_client(monkeypatch, model)
 
-    with pytest.raises(LLMGenerationError, match="Deadline Exceeded"):
+    with pytest.raises(LLMGenerationError, match="DeadlineExceeded"):
         client.generate("hello")
 
 
@@ -81,3 +81,21 @@ def test_stalled_provider_ends_in_idea_generation_error_after_bounded_attempts(m
 def test_invalid_provider_timeout_is_rejected(timeout):
     with pytest.raises(ValueError):
         type(settings).model_validate({**settings.model_dump(), "gemini_timeout_sec": timeout})
+
+
+def test_provider_error_does_not_expose_sdk_details(monkeypatch):
+    import traceback
+
+    model = _FakeModel(error=gexc.InvalidArgument("sensitive-provider-detail"))
+    client = _make_client(monkeypatch, model)
+    with pytest.raises(LLMGenerationError) as caught:
+        client.generate("hello")
+
+    assert "InvalidArgument" in str(caught.value)
+    assert "sensitive-provider-detail" not in "".join(traceback.format_exception(caught.value))
+
+
+def test_missing_key_explains_both_configuration_locations(monkeypatch):
+    monkeypatch.setattr(settings, "gemini_api_key", "")
+    with pytest.raises(ValueError, match=r"root \.env.*backend/\.env"):
+        gemini_client.GeminiClient()

@@ -14,8 +14,8 @@ class GeminiClient(LLMClient):
     def __init__(self):
         if not settings.gemini_api_key:
             raise ValueError(
-                "GEMINI_API_KEY is not set. Get one from Google AI Studio "
-                "(https://aistudio.google.com/apikey) and add it to backend/.env."
+                "GEMINI_API_KEY is not set. For Docker Compose, set it in the root .env "
+                "and recreate the API container. For local runs, set it in backend/.env."
             )
         genai.configure(api_key=settings.gemini_api_key)
         self._model = genai.GenerativeModel(settings.gemini_model)
@@ -29,5 +29,8 @@ class GeminiClient(LLMClient):
             )
             text = response.text  # raises if blocked by safety filters / empty
         except Exception as e:
-            raise LLMGenerationError(f"Gemini API call failed or was blocked: {e}") from e
+            # SDK messages can include request metadata. Keep only the error class.
+            raise LLMGenerationError(
+                f"Gemini API call failed or was blocked ({type(e).__name__})."
+            ) from None
         return _FENCE_PATTERN.sub("", text).strip()

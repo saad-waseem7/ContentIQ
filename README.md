@@ -145,7 +145,7 @@ GEMINI_MODEL=a_model_name_your_key_can_use
 ## Tests
 
 ```bash
-docker compose exec api pytest -q            # backend, 193 tests
+docker compose exec api pytest -q            # backend, 195 tests
 docker compose exec frontend npm test        # frontend, 68 tests
 ```
 
