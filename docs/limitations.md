@@ -45,7 +45,7 @@ These were found in review and corrected, with tests where noted. Behavior chang
 | Negative `duration_sec`, counts and follower counts were accepted | Rejected with 422. `followers_gained` may still be negative (tested) |
 | A typo in `LLM_PROVIDER` silently selected the mock | The API refuses to start, naming the allowed values (tested) |
 | One backend test failed intermittently | The test's fake LLM depended on thread arrival order. It now keys on the strategy directive. The product code was not at fault |
-| The backend suite left test users in the database | `tests/conftest.py` removes users created during the run |
+| The backend suite left test users in the database | The review pass moved test writes into a private schema |
 | `backend/.env.example` and `frontend/.env.local.example` broke the Docker setup if copied | Rewritten to be safe to copy |
 | No `.dockerignore` | Added for `backend/` and `frontend/` |
 | `validate.sql` check 7 used a window that did not match the generator | Uses Monday to Friday, 17:00 to 20:59 |

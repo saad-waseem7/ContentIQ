@@ -1,42 +1,33 @@
-"""Removes the rows the test run created in the configured database.
-
-Several tests write users, channels, content and recommendations through the application's
-own session, and nothing else cleans them up. After the session, any user that did not exist
-before it started and was created after it started is deleted. The foreign keys cascade, so
-channels, content, metrics, baselines and recommendations of those users go with them.
-
-Only users that were absent when the session started and were created after it started are
-deleted. Do not ingest into the same database while the suite runs.
-"""
-from datetime import datetime, timezone
+"""Give each suite its own migrated schema in the disposable PostgreSQL database."""
+import uuid
 
 import pytest
-from sqlalchemy import text
-
-
-def _existing_user_ids(connection) -> set:
-    return {row[0] for row in connection.execute(text("SELECT id FROM users"))}
+from alembic import command
+from alembic.config import Config
+from sqlalchemy import event
 
 
 @pytest.fixture(scope="session", autouse=True)
-def remove_rows_created_by_the_test_run():
+def isolated_schema():
     from app.database import engine
 
+    schema = f"contentiq_test_{uuid.uuid4().hex}"
+    with engine.begin() as conn:
+        conn.exec_driver_sql(f"CREATE SCHEMA {schema}")
+    engine.dispose()
+
+    def select_schema(dialect, connection_record, args, params):
+        params["options"] = f"-c search_path={schema},public"
+
+    event.listen(engine, "do_connect", select_schema)
     try:
-        with engine.connect() as connection:
-            before = _existing_user_ids(connection)
-    except Exception:
-        # No database reachable: tests that need it will report that themselves.
+        with engine.begin() as conn:
+            config = Config("alembic.ini")
+            config.attributes.update(connection=conn, version_table_schema=schema)
+            command.upgrade(config, "head")
         yield
-        return
-
-    started_at = datetime.now(timezone.utc)
-    yield
-
-    with engine.begin() as connection:
-        created = _existing_user_ids(connection) - before
-        if created:
-            connection.execute(
-                text("DELETE FROM users WHERE id = ANY(:ids) AND created_at >= :started_at"),
-                {"ids": list(created), "started_at": started_at},
-            )
+    finally:
+        event.remove(engine, "do_connect", select_schema)
+        engine.dispose()
+        with engine.begin() as conn:
+            conn.exec_driver_sql(f"DROP SCHEMA {schema} CASCADE")

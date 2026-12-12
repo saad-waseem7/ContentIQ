@@ -1,4 +1,5 @@
 import sys
+import uuid
 from pathlib import Path
 
 sys.path.append(str(Path(__file__).resolve().parents[1]))
@@ -129,7 +130,7 @@ def _create_channel():
 def test_ingest_duplicate_content_id_returns_409_and_keeps_the_original():
     channel_id = _create_channel()
     content = {
-        "id": "7d0f3c1e-5b7a-4a43-9c5e-0d6f0f8f0a11",
+        "id": str(uuid.uuid4()),
         "channel_id": channel_id,
         "content_type": "carousel",
         "posted_at": "2026-01-01T12:00:00Z",

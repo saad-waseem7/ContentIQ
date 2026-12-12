@@ -106,7 +106,7 @@ Frontend tests cover the four pages, the user selector and user switching, the r
 
 ### Read this before running the backend suite
 
-- **It writes to the database that `DATABASE_URL` points to.** Several tests create users, channels, content and recommendation rows through the application's session. `tests/conftest.py` deletes the users that appeared during the run when the session ends (foreign keys cascade). It does not run if the process is killed, and it would also delete a user someone ingests into the same database while the suite is running. Do not run the suite against a database you are demoing from or ingesting into.
+- **Use a disposable database with pgvector installed in public.** The suite creates a unique schema, runs all Alembic migrations in it and drops it on exit. The test role needs CREATE on the database. Killing pytest can leave an isolated schema behind.
 - **It loads the real embedding model** in some tests, so the first run needs the model files (baked into the Docker image).
 - **It needs the migrations applied** to the target database.
 

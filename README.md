@@ -139,7 +139,7 @@ docker compose exec api pytest -q            # backend, 164 tests
 docker compose exec frontend npm test        # frontend, 62 tests
 ```
 
-The backend suite writes test rows to the database that `DATABASE_URL` points at and removes the users it created when the run ends. It also loads the real embedding model. Read [docs/development.md](docs/development.md#testing) before running it against data you care about.
+The backend suite creates, migrates and drops a unique test schema in the database selected by `DATABASE_URL`. Use a disposable database with pgvector installed in public. It also loads the real embedding model. Read [docs/development.md](docs/development.md#testing) before running it against data you care about.
 
 ## Documentation
 
