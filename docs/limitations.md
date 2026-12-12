@@ -21,7 +21,7 @@ The project has no security model beyond input validation. Do not expose it to a
 | --- | --- |
 | No authentication or authorization | Every endpoint is open. Anyone who can reach the API can read any creator's leaderboard, insights and recommendations by guessing or enumerating IDs, change a recommendation's status by ID, and call `/ingest`. |
 | Unauthenticated writes | `POST /ingest` creates users, channels, content and metrics for anyone. Bulk posting can fill the database. |
-| Cost abuse | `POST /recommend` makes up to 6 Gemini calls per request with no rate limit or quota. A loop of requests spends your key's quota or budget. |
+| Cost abuse | `POST /recommend` makes up to 6 Gemini calls per request with a three-request rolling minute limit per process. A sustained loop or multiple workers can still consume the daily budget. |
 | Prompt injection surface | `niche`, and topic tags that reach the prompt come from ingested data. Attacker-controlled text can try to steer the model. Output is validated against closed lists and a numeric grounding check, which limits the damage, but the caption and rationale text are free-form and shown to users. |
 | Default credentials and exposed port | `.env.example` is meant to be edited, but the database port is published on IPv4 loopback, so other local processes can connect. |
 | CORS | Allows `http://localhost:3000` only, hard-coded in `app/main.py`. Deploying anywhere else requires a code change. |

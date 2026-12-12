@@ -11,7 +11,7 @@ The API is a FastAPI application (`backend/app/main.py`). It listens on port 800
   - Application errors: `{"detail": "message"}`.
   - Request validation errors (HTTP 422): `{"detail": [{"type": "...", "loc": ["body", "platform"], "msg": "..."}]}`.
   - An unhandled exception returns HTTP 500 with the plain text `Internal Server Error`.
-- **No pagination, rate limiting or versioning.**
+- **No pagination or versioning.**
 - **Timestamps** are ISO 8601. Send timezone-aware values.
 - **The feature table is a snapshot.** `/content`, `/insights`, `/recommend` and `/predict` read `backend/data/features.parquet` and, for the last two, `classifier.txt`. Data ingested after the last pipeline run is not reflected. See [setup.md](setup.md#pipeline-reference).
 
@@ -195,6 +195,7 @@ Response, 201:
 | --- | --- |
 | 404 | The user is not in the feature table, has no winning posts, or does not exist in PostgreSQL. A malformed ID also returns 404. |
 | 422 | `user_id` missing or longer than 64 characters |
+| 429 | Gemini mode allows three recommendation requests per API process per rolling minute across all creators. Includes failed requests. Retry after 60 seconds. |
 | 502 | The LLM failed or returned invalid output for all three candidates. Nothing is saved. |
 | 503 | `features.parquet` or the model file is missing. Both are checked before any LLM call. |
 

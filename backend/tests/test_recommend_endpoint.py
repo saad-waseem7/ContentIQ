@@ -316,3 +316,27 @@ def test_503_for_missing_model_is_raised_before_any_llm_call(tmp_path, monkeypat
 
     assert resp.status_code == 503
     assert llm.calls == 0
+
+def test_gemini_request_limit_is_shared_and_expires(monkeypatch):
+    from collections import deque
+    from app.routers import recommend
+
+    monkeypatch.setattr(recommend.settings, "llm_provider", "Gemini")
+    monkeypatch.setattr(recommend, "_gemini_requests", deque())
+    monkeypatch.setattr(recommend, "monotonic", lambda: 42)
+    calls = []
+
+    def fail_before_generation(db, user_id, client):
+        calls.append(user_id)
+        raise recommend.UnknownUserError("missing")
+
+    monkeypatch.setattr(recommend.recommendation_service, "generate_recommendation", fail_before_generation)
+    client = TestClient(app)
+    for i in range(3):
+        assert client.post(f"/recommend?user_id={i}").status_code == 404
+    limited = client.post("/recommend?user_id=another")
+    assert limited.status_code == 429
+    assert limited.headers["Retry-After"] == "60"
+    assert len(calls) == 3
+    monkeypatch.setattr(recommend, "monotonic", lambda: 102)
+    assert client.post("/recommend?user_id=another").status_code == 404
