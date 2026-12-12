@@ -208,3 +208,25 @@ def test_body_limit_and_read_id_limits():
         assert client.post("/ingest", content=body).status_code == 413
     for path in ("/insights", "/content"):
         assert client.get(path, params={"user_id": "x" * 65}).status_code == 422
+
+
+def test_concurrent_create_or_return_and_content_conflict():
+    from concurrent.futures import ThreadPoolExecutor
+
+    user_id, channel_id, post_id = (str(uuid.uuid4()) for _ in range(3))
+    profile = {
+        "user": {"id": user_id, "niche": "fitness"},
+        "channel": {"id": channel_id, "user_id": user_id, "platform": "x", "handle": "one"},
+    }
+    post = {"content": {"id": post_id, "channel_id": channel_id, "content_type": "text",
+                        "posted_at": "2026-01-01T00:00:00Z"}}
+
+    def submit(payload):
+        return client.post("/ingest", json=payload).status_code
+
+    with ThreadPoolExecutor(4) as pool:
+        assert list(pool.map(submit, [profile] * 4)) == [201] * 4
+        assert sorted(pool.map(submit, [post] * 4)) == [201, 409, 409, 409]
+    other = str(uuid.uuid4())
+    assert submit({**post, "user": {"id": other, "niche": "food"}}) == 409
+    assert client.get("/recommendations", params={"user_id": other}).status_code == 404
