@@ -18,7 +18,7 @@ def weighted_choice(options: dict) -> str:
 
 
 def random_posted_at() -> datetime:
-    days_ago = random.randint(1, 365)
+    days_ago = random.randint(max(cfg.METRIC_SNAPSHOT_DAYS_AFTER_POST) + 1, 365)
     hour = random.randint(0, 23)
     return (datetime.now(timezone.utc) - timedelta(days=days_ago)).replace(
         hour=hour, minute=random.choice([0, 15, 30, 45]), second=0, microsecond=0

@@ -87,3 +87,30 @@ def test_n_prior_in_group_is_independent_across_groups():
     by_type = {ct: sorted(g["n_prior_in_group"]) for ct, g in features.groupby("content_type")}
     assert by_type == {"carousel": [0, 1, 2], "image": [0, 1]}
 
+
+
+def test_pending_outcomes_and_simultaneous_posts_never_enter_history():
+    import numpy as np
+
+    posts = _build_scenario(100)
+    posts.loc[3, "captured_at"] = posts.loc[4, "captured_at"]
+    vectors = {cid: np.ones(2) for cid in posts.content_id}
+    result = compute_feature_table(posts, vectors)
+    assert result.loc[3, "label_overperformer"]
+    assert result.loc[4, "n_prior_in_group"] == 3
+    assert pd.isna(result.loc[4, "similarity_to_prior_winners"])
+    posts.loc[4, "posted_at"] = posts.loc[3, "posted_at"]
+    posts.loc[3, "captured_at"] = posts.loc[3, "posted_at"]
+    tied = compute_feature_table(posts, vectors).tail(2)
+    assert tied.n_prior_in_group.tolist() == [3, 3]
+    assert tied.days_since_last_post.tolist() == [1, 1]
+    assert tied.similarity_to_prior_winners.isna().all()
+
+
+def test_nullable_duration_matches_inference_bucket():
+    posts = _build_scenario(100)
+    posts["duration_sec"] = [None, 15, 60, 300, None]
+    result = compute_feature_table(posts, {})
+    assert result.duration_bucket.tolist() == [
+        "not_applicable", "15_to_60s", "60_to_300s", "over_300s", "not_applicable"
+    ]

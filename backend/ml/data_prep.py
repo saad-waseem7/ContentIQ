@@ -21,8 +21,12 @@ def temporal_train_test_split(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFr
     train_parts, test_parts = [], []
     for _, group in df.sort_values("posted_at").groupby("user_id", sort=False):
         n_test = max(1, int(len(group) * cfg.TEST_FRACTION_PER_USER))
-        train_parts.append(group.iloc[:-n_test])
-        test_parts.append(group.iloc[-n_test:])
+        cutoff = group.iloc[-n_test]["posted_at"]
+        train = group[group["posted_at"] < cutoff]
+        if "captured_at" in group:
+            train = train[train["captured_at"] <= cutoff]
+        train_parts.append(train)
+        test_parts.append(group[group["posted_at"] >= cutoff])
     return pd.concat(train_parts), pd.concat(test_parts)
 
 
@@ -33,10 +37,20 @@ def prepare_model_matrix(df: pd.DataFrame) -> pd.DataFrame:
 
     X = df[cfg.CATEGORICAL_FEATURES + cfg.NUMERIC_FEATURES].copy()
     for col in cfg.CATEGORICAL_FEATURES:
-        X[col] = X[col].astype("category")
+        X[col] = X[col].astype("category").cat.remove_unused_categories()
     for col in ("has_cta", "is_weekend", "is_first_post_for_user"):
         X[col] = X[col].astype(int)
+    for col in cfg.NUMERIC_FEATURES:
+        X[col] = pd.to_numeric(X[col], errors="coerce")
     return X
+
+
+def split_model_matrices(train_df: pd.DataFrame, test_df: pd.DataFrame):
+    train = prepare_model_matrix(train_df)
+    test = prepare_model_matrix(test_df)
+    for col in cfg.CATEGORICAL_FEATURES:
+        test[col] = test[col].cat.set_categories(train[col].cat.categories)
+    return train, test
 
 
 def content_type_average_baseline(train_df: pd.DataFrame, test_df: pd.DataFrame, target_col: str) -> pd.Series:

@@ -131,6 +131,7 @@ def test_niche_comparison_ranks_a_10x_creator_above_peers_using_real_expanding_z
             "user_id": uid, "platform": "instagram", "content_type": "carousel", "niche": "fitness",
             "content_id": [f"{uid}-{i}" for i in range(n)], "performance_raw": raw,
             "posted_at": [datetime.now(timezone.utc) - timedelta(days=n - i) for i in range(n)],
+            "captured_at": [datetime.now(timezone.utc) - timedelta(days=n - i, hours=-12) for i in range(n)],
         })
 
     frames = [user_frame(f"peer{i}", 1.0) for i in range(12)] + [user_frame("star", 10.0)]

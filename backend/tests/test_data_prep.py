@@ -63,3 +63,19 @@ def test_prepare_model_matrix_excludes_leakage_columns():
     X = prepare_model_matrix(df)
     for leaked_col in cfg.LEAKAGE_EXCLUDED_COLUMNS:
         assert leaked_col not in X.columns
+
+
+def test_temporal_split_excludes_pending_labels_and_test_only_categories():
+    from ml.data_prep import split_model_matrices
+
+    user = uuid.uuid4()
+    df = pd.DataFrame([_make_row(user, i) for i in (0, 1, 2, 3, 3)])
+    df["captured_at"] = df.posted_at + timedelta(days=2)
+    df.loc[4, "niche"] = "held_out"
+    train, test = temporal_train_test_split(df)
+    assert train.index.tolist() == [0, 1]
+    assert test.index.tolist() == [3, 4]
+    train_x, test_x = split_model_matrices(train, test)
+    assert train_x.niche.cat.categories.tolist() == ["fitness"]
+    assert pd.isna(test_x.loc[4, "niche"])
+    assert train_x.duration_sec.dtype.kind == "f"

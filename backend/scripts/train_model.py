@@ -17,7 +17,7 @@ from ml.artifact_io import atomic_path
 from ml.data_prep import (
     content_type_average_baseline,
     load_labeled_feature_table,
-    prepare_model_matrix,
+    split_model_matrices,
     temporal_train_test_split,
 )
 from ml.evaluate import classification_metrics, spearman_within_user
@@ -37,9 +37,8 @@ def main():
     df = load_labeled_feature_table(str(FEATURES_PATH))
     data_hash = file_sha256(FEATURES_PATH)
 
-    X_full = prepare_model_matrix(df)
     train_df, test_df = temporal_train_test_split(df)
-    X_train, X_test = X_full.loc[train_df.index], X_full.loc[test_df.index]
+    X_train, X_test = split_model_matrices(train_df, test_df)
 
     y_class_train = train_df[cfg.CLASSIFIER_TARGET].astype(int)
     y_class_test = test_df[cfg.CLASSIFIER_TARGET].astype(int)
@@ -49,7 +48,7 @@ def main():
     classifier = train_classifier(X_train, y_class_train)
     regressor = train_regressor(X_train, y_reg_train)
 
-    category_levels = {col: X_full[col].cat.categories.tolist() for col in cfg.CATEGORICAL_FEATURES}
+    category_levels = {col: X_train[col].cat.categories.tolist() for col in cfg.CATEGORICAL_FEATURES}
     # Write levels first: during a category-adding retrain, the old model treats new levels as
     # unknown. Reversing the order can make the new model receive categories as missing; removals
     # have the corresponding compatibility risk.

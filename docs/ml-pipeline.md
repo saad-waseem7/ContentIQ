@@ -10,7 +10,7 @@ This document covers how data is generated, how performance is defined and label
 | --- | --- |
 | Niches | `fitness`, `food`, `tech`, `beauty`, `personal_finance` |
 | Creators | 25 per niche, 125 total. Each has exactly one channel on one platform. |
-| Posts per creator | 150 to 200 (about 21.5k in total), dated at random within the 365 days before the run |
+| Posts per creator | 150 to 200 (about 21.5k in total), dated 8 to 365 days before the run so all three snapshots are in the past |
 | Metric snapshots | Three per post, at 1, 3 and 7 days after posting |
 | Follower count | Uniform between 500 and 200,000 |
 | Randomness | Seeded (`random` and NumPy, seed 42), but post dates are relative to the day you run it and IDs are random UUIDs, so two runs are never identical |
@@ -93,7 +93,7 @@ LightGBM handles missing values natively and uses its own categorical splits, so
 
 ### Leakage safeguards
 
-- Group baselines, labels, `days_since_last_post`, `content_type_share_recent` and `similarity_to_prior_winners` are all computed from strictly earlier posts only. The winner centroid inherits this because it is built from labels that are themselves history-only.
+- Group baselines, labels, `days_since_last_post`, `content_type_share_recent` and `similarity_to_prior_winners` are all computed from strictly earlier posts only. Group statistics and the winner centroid require the earlier post’s latest snapshot to have been captured by the target posting time. Pending outcomes are excluded even if a preliminary snapshot exists. Simultaneous posts share the same prior history.
 - The current post's own metrics produce its outcome and nothing else.
 - `tests/test_feature_leakage.py` checks that changing a later post's metrics cannot change an earlier post's features or label, that a group's first posts get no label, that `days_since_last_post` uses only the previous post, and that `n_prior_in_group` counts only earlier posts within the same group. `tests/test_data_prep.py` checks that every train and test split keeps test rows later than train rows per creator and that excluded columns never reach the model matrix.
 
@@ -102,7 +102,7 @@ LightGBM handles missing values natively and uses its own categorical splits, so
 `train_model.py` runs these steps.
 
 1. Load `features.parquet` and drop rows without a label (no valid history).
-2. **Split by time per creator.** Each creator's labeled posts are sorted by `posted_at`. The last 20% (at least one post) go to the test set and the rest to training. The split is per creator, not a single global cutoff date, so a training row from one creator can be later in calendar time than a test row from another. It measures forward-in-time prediction for creators the model has already seen, not generalization to new creators.
+2. **Split by time per creator.** Each creator's labeled posts are sorted by `posted_at`. The last 20% (at least one post) go to the test set along with ties at the boundary. Training excludes outcomes captured after that cutoff. Both training scripts learn category levels only from the training split. The split is per creator, not a single global cutoff date, so a training row from one creator can be later in calendar time than a test row from another. It measures forward-in-time prediction for creators the model has already seen, not generalization to new creators.
 3. Train a LightGBM classifier on `label_overperformer` and a LightGBM regressor on `performance_z`, both on the training rows only.
 4. **Write the serving files**: `category_levels.json`, then `classifier.joblib`. The classifier that serves traffic is the one trained on the 80% split. It is not refit on all rows.
 5. Evaluate on the test rows, compare with a baseline, run SHAP, log everything to MLflow, and print an acceptance summary.
@@ -130,7 +130,7 @@ Hyperparameters (`ml/config.py`, fixed seed 42):
 
 ### Results on the shipped dataset
 
-The feature table in the project hand-off has 21,587 rows. It has 153 creators: the 125 generated ones plus 28 single-post `fitness` creators that earlier backend test runs added to the development database (see [development.md](development.md#testing)). They have no labels and do not affect training. 20,725 rows carry a label, giving 16,630 training rows and 4,095 test rows.
+The figures below predate the stricter capture-time and category rules. The feature table in the project hand-off has 21,587 rows. It has 153 creators: the 125 generated ones plus 28 single-post `fitness` creators that earlier backend test runs added to the development database (see [development.md](development.md#testing)). They have no labels and do not affect training. 20,725 rows carry a label, giving 16,630 training rows and 4,095 test rows.
 
 These figures were reproduced during the handover by running the repository's own preparation, training and evaluation code on that file. The shipped classifier and a freshly retrained one produced identical scores, so training is deterministic for this data and configuration.
 

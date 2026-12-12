@@ -32,7 +32,7 @@ def has_cta(text: str | None) -> bool:
 
 
 def duration_bucket(duration_sec: int | None) -> str:
-    if duration_sec is None:
+    if pd.isna(duration_sec):
         return "not_applicable"
     return pd.cut([duration_sec], bins=DURATION_BUCKETS, labels=DURATION_BUCKET_LABELS, right=False)[0]
 

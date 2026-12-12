@@ -79,8 +79,11 @@ def _compute_expanding_group_stats(df: pd.DataFrame) -> pd.DataFrame:
     n_prior = pd.Series(0, index=df.index, dtype=int)
 
     for _, group in df.groupby(["user_id", "platform", "content_type"], sort=False):
-        history: list[float] = []
+        prior = []
         for idx, row in group.iterrows():
+            posted_at = row["posted_at"]
+            history = [score for posted, captured, score in prior
+                       if posted < posted_at and captured <= posted_at]
             n_prior[idx] = len(history)
             if len(history) >= cfg.MIN_GROUP_SIZE_FOR_ZSCORE:
                 mean = np.mean(history)
@@ -93,7 +96,7 @@ def _compute_expanding_group_stats(df: pd.DataFrame) -> pd.DataFrame:
                 z_scores[idx] = np.nan
                 labels[idx] = np.nan
                 has_history[idx] = False
-            history.append(row["performance_raw"])
+            prior.append((row["posted_at"], row["captured_at"], row["performance_raw"]))
 
     df["performance_z"] = z_scores
     df["label_overperformer"] = labels
@@ -107,7 +110,7 @@ def _compute_user_context_features(df: pd.DataFrame) -> pd.DataFrame:
 
     These span platforms and formats because they describe overall posting behavior.
     """
-    df = df.sort_values(["user_id", "posted_at"]).reset_index(drop=True)
+    df = df.sort_values(["user_id", "posted_at", "content_id"]).reset_index(drop=True)
 
     days_since_last = pd.Series(index=df.index, dtype=float)
     is_first_post = pd.Series(index=df.index, dtype=bool)
@@ -116,19 +119,16 @@ def _compute_user_context_features(df: pd.DataFrame) -> pd.DataFrame:
     for _, group in df.groupby("user_id", sort=False):
         recent_types: list[str] = []
         prev_posted_at = None
-        for idx, row in group.iterrows():
-            if prev_posted_at is None:
-                days_since_last[idx] = np.nan
-                is_first_post[idx] = True
-            else:
-                days_since_last[idx] = (row["posted_at"] - prev_posted_at).total_seconds() / 86400
-                is_first_post[idx] = False
-
+        for posted_at, simultaneous in group.groupby("posted_at", sort=False):
             window = recent_types[-cfg.RECENT_POSTS_WINDOW:]
-            content_type_share[idx] = window.count(row["content_type"]) / len(window) if window else np.nan
-
-            recent_types.append(row["content_type"])
-            prev_posted_at = row["posted_at"]
+            for idx, row in simultaneous.iterrows():
+                is_first_post[idx] = prev_posted_at is None
+                if prev_posted_at is not None:
+                    days_since_last[idx] = (posted_at - prev_posted_at).total_seconds() / 86400
+                if window:
+                    content_type_share[idx] = window.count(row["content_type"]) / len(window)
+            recent_types.extend(simultaneous["content_type"])
+            prev_posted_at = posted_at
 
     df["days_since_last_post"] = days_since_last
     df["is_first_post_for_user"] = is_first_post
@@ -138,22 +138,25 @@ def _compute_user_context_features(df: pd.DataFrame) -> pd.DataFrame:
 
 def _compute_semantic_similarity_feature(df: pd.DataFrame, embeddings: dict) -> pd.DataFrame:
     """Compare each embedding with its user's centroid of strictly prior overperforming posts."""
-    df = df.sort_values(["user_id", "posted_at"]).reset_index(drop=True)
+    df = df.sort_values(["user_id", "posted_at", "content_id"]).reset_index(drop=True)
     similarity = pd.Series(index=df.index, dtype=float)
 
     for _, group in df.groupby("user_id", sort=False):
-        prior_winners: list[np.ndarray] = []
+        prior_winners = []
         for idx, row in group.iterrows():
             own_vec = embeddings.get(row["content_id"])
-            if own_vec is not None and prior_winners:
-                centroid = np.mean(prior_winners, axis=0)
+            posted_at = row["posted_at"]
+            available = [vec for posted, captured, vec in prior_winners
+                         if posted < posted_at and captured <= posted_at]
+            if own_vec is not None and available:
+                centroid = np.mean(available, axis=0)
                 c_norm, o_norm = np.linalg.norm(centroid), np.linalg.norm(own_vec)
                 similarity[idx] = float(np.dot(own_vec, centroid) / (c_norm * o_norm)) if c_norm > 0 and o_norm > 0 else np.nan
             else:
                 similarity[idx] = np.nan
 
             if own_vec is not None and row.get("label_overperformer") is True:
-                prior_winners.append(own_vec)
+                prior_winners.append((row["posted_at"], row["captured_at"], own_vec))
 
     df["similarity_to_prior_winners"] = similarity
     return df
