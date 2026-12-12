@@ -76,7 +76,7 @@ MIN_TEST_ROWS_FOR_SPEARMAN = 3
 ROC_AUC_THRESHOLD = 0.70
 SPEARMAN_THRESHOLD = 0.40
 
-MLFLOW_EXPERIMENT_NAME = "week4-baseline-model"
+MLFLOW_EXPERIMENT_NAME = "contentiq-capture-aware-v1"
 
 PLANTED_SIGNAL = {
     "fitness": {"hook_type": "story", "topic_tag": "transformation"},

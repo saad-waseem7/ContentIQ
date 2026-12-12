@@ -76,6 +76,10 @@ After upgrading, run `build_features.py` and `train_model.py` again. The API rea
 | Changed only `LLM_*` settings | Recreate the API container. |
 | Retrained the model | Nothing. The API notices the new file by its modification time on the next request. |
 
+## Upgrading tracking
+
+Compose now uses MLflow 3.18.1 with proxied artifacts and an explicit host list. For existing 2.x tracking volumes, stop the tracking server, back up the volume, then run `docker compose run --rm mlflow mlflow db upgrade sqlite:////mlflow/mlflow.db` before starting the new server. Existing experiments retain their artifact locations. Training now uses the fresh `contentiq-capture-aware-v1` experiment for the revised feature rules and proxied artifacts. See the [MLflow upgrade guide](https://mlflow.org/docs/latest/self-hosting/architecture/backend-store/).
+
 ## Resetting state
 
 | Goal | Command (host) | Effect |
@@ -96,7 +100,7 @@ Docker is the supported route. The following works if you need a native setup. I
 2. Create a Python 3.11 virtual environment in `backend/` and install `requirements.txt` and `requirements-ml.txt`. The second file pulls PyTorch from the CPU index.
 3. Export the five required variables (or create `backend/.env`) with a `DATABASE_URL` pointing at your database, for example `postgresql://user:password@localhost:5432/contentiq`.
 4. From `backend/`: `alembic upgrade head`, then `uvicorn app.main:app --port 8000`.
-5. Run the scripts from `backend/` as `python scripts/<name>.py`. `train_model.py` also needs an MLflow server and `MLFLOW_TRACKING_URI` set to it. A `file:` URI also works for a local store.
+5. Run the scripts from `backend/` as `python scripts/<name>.py`. `train_model.py` also needs an MLflow server and `MLFLOW_TRACKING_URI` set to it. For a local run use a SQLite URI such as `sqlite:////tmp/contentiq-mlflow.db`.
 6. Frontend: `cd frontend && npm ci && npm run dev`.
 
 ## Troubleshooting

@@ -126,7 +126,7 @@ Hyperparameters (`ml/config.py`, fixed seed 42):
 
 **SHAP.** `shap.TreeExplainer` runs on the test rows. The script prints the 10 most important features and checks, per niche, that the topic and hook SHAP values for the planted pair are higher on average than for other posts. A niche is skipped if the test set has no matching or no non-matching row.
 
-**MLflow.** Experiment `week4-baseline-model`, run `week4-lightgbm-baseline`. It logs a SHA-256 of `features.parquet`, train and test row counts, all hyperparameters, five metrics (classifier ROC-AUC, PR-AUC and baseline ROC-AUC, regressor Spearman and baseline Spearman), both models, a JSON summary, and the SHAP importance table and plot. The names contain "week4" for historical reasons.
+**MLflow.** Experiment `contentiq-capture-aware-v1`, run `week4-lightgbm-baseline`. It logs a SHA-256 of `features.parquet`, train and test row counts, all hyperparameters, five metrics (classifier ROC-AUC, PR-AUC and baseline ROC-AUC, regressor Spearman and baseline Spearman), both models, a JSON summary, and the SHAP importance table and plot. The names contain "week4" for historical reasons.
 
 ### Results on the shipped dataset
 

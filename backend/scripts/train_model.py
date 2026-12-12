@@ -100,8 +100,8 @@ def train(work_dir: Path):
         mlflow.log_metric("regressor_spearman_rho", model_spearman)
         mlflow.log_metric("regressor_baseline_spearman_rho", baseline_spearman)
 
-        mlflow.lightgbm.log_model(classifier, artifact_path="classifier")
-        mlflow.lightgbm.log_model(regressor, artifact_path="regressor")
+        mlflow.lightgbm.log_model(classifier.booster_, name="classifier")
+        mlflow.lightgbm.log_model(regressor.booster_, name="regressor")
 
         summary = {
             "classifier": model_class_metrics,
